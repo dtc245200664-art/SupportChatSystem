@@ -1,6 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Chat.Contracts/Chat.Contracts.csproj" />
+    <Project Path="src/Chat.Infrastructure/Chat.Infrastructure.csproj" />
     <Project Path="src/Chat.Api/Chat.Api.csproj" />
+    <Project Path="src/Chat.HistoryWorker/Chat.HistoryWorker.csproj" />
     <Project Path="src/Chat.Client/Chat.Client.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Chat.Tests/Chat.Tests.csproj" />
   </Folder>
 </Solution>
