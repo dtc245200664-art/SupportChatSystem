@@ -1,0 +1,93 @@
+using Chat.Api.Services;
+using Chat.Contracts;
+using Microsoft.AspNetCore.SignalR;
+
+namespace Chat.Api.Hubs;
+
+public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) : Hub
+{
+    public static string GroupName(Guid conversationId) => $"conversation:{conversationId:N}";
+
+    public async Task JoinConversationGroup(
+        Guid conversationId,
+        string participantId,
+        string participantName,
+        string role)
+    {
+        var conversation = await chatService.GetConversationByIdAsync(conversationId, Context.ConnectionAborted);
+        if (conversation is null)
+        {
+            await Clients.Caller.SendAsync(
+                ChatHubEvents.Error,
+                new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
+            return;
+        }
+
+        var group = GroupName(conversationId);
+        await Groups.AddToGroupAsync(Context.ConnectionId, group, Context.ConnectionAborted);
+
+        logger.LogInformation(
+            "Connection {ConnectionId} ({Role}:{ParticipantId}) joined group {Group}",
+            Context.ConnectionId, role, participantId, group);
+
+        await Clients.Group(group).SendAsync(
+            ChatHubEvents.ParticipantJoinedGroup,
+            new
+            {
+                conversationId,
+                participantId,
+                participantName,
+                role,
+                joinedAt = DateTimeOffset.UtcNow
+            },
+            Context.ConnectionAborted);
+    }
+
+    public async Task LeaveConversationGroup(Guid conversationId)
+    {
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(conversationId), Context.ConnectionAborted);
+    }
+
+    public async Task AgentJoinConversation(Guid conversationId, string agentId, string agentName)
+    {
+        var result = await chatService.JoinConversationAsync(
+            conversationId,
+            new JoinConversationRequest(agentId, agentName),
+            Context.ConnectionAborted);
+
+        if (!result.IsSuccess)
+        {
+            await Clients.Caller.SendAsync(ChatHubEvents.Error, result.Error, Context.ConnectionAborted);
+            return;
+        }
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(conversationId), Context.ConnectionAborted);
+    }
+
+    public async Task SendMessage(
+        Guid conversationId,
+        string senderId,
+        string senderName,
+        string senderRole,
+        string content)
+    {
+        var result = await chatService.SendMessageAsync(
+            conversationId,
+            new SendMessageRequest(senderId, senderName, senderRole, content),
+            Context.ConnectionAborted);
+
+        if (!result.IsSuccess)
+        {
+            await Clients.Caller.SendAsync(ChatHubEvents.Error, result.Error, Context.ConnectionAborted);
+        }
+    }
+
+    public async Task CloseConversation(Guid conversationId, string? closedBy = null)
+    {
+        var result = await chatService.CloseConversationAsync(conversationId, closedBy, Context.ConnectionAborted);
+        if (!result.IsSuccess)
+        {
+            await Clients.Caller.SendAsync(ChatHubEvents.Error, result.Error, Context.ConnectionAborted);
+        }
+    }
+}
