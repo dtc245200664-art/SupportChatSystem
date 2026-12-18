@@ -504,7 +504,8 @@
   /* ------------------------------------------------------------------------
      REST Calls: Conversations, Messages, Summary, Events
      ------------------------------------------------------------------------ */
-  async function loadConversations() {
+  async function loadConversations(options) {
+    const autoSelect = !(options && options.autoSelect === false);
     const url = state.statusFilter
       ? `/conversations?status=${encodeURIComponent(state.statusFilter)}`
       : "/conversations";
@@ -524,6 +525,10 @@
       }
 
       renderConversationList();
+
+      if (autoSelect && !state.selectedConvId && state.conversations.length > 0) {
+        await selectConversation(state.conversations[0].id);
+      }
     } catch (err) {
       showToast("Failed to Load Conversations", err.message, "error");
     }
@@ -588,7 +593,7 @@
         return;
       }
       showToast("Conversation Created", `Session ${shortId(payload.id)} queued as Waiting.`, "success");
-      await loadConversations();
+      await loadConversations({ autoSelect: false });
       await selectConversation(payload.id);
     } catch (err) {
       showToast("Network Error", err.message, "error");
