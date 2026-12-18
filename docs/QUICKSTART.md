@@ -10,3 +10,9 @@
 - Agent: `lan.agent@support.vn` / `Agent@123`
 - Customer: `khachhang@gmail.com` / `Customer@123`
 
+
+## Useful Docker Commands
+- View logs: `docker compose logs -f chat-api chat-history-worker`
+- Rebuild stack: `docker compose up --build -d`
+- Stop stack: `docker compose down`
+
