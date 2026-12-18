@@ -294,4 +294,54 @@ public sealed class HistoryWorkerTests
         Assert.Equal(0, await dbVerify.Messages.CountAsync());
         Assert.Equal(0, await dbVerify.ConversationEventLogs.CountAsync());
     }
+
+    [Fact]
+    public async Task ProcessEvent_ConcurrentMessagesForSameConversation_NoLostUpdates()
+    {
+        var dbName = $"HistoryConcurrent_{Guid.NewGuid():N}";
+        await using var sp = TestDbFactory.CreateServiceProvider(dbName);
+        var worker = CreateWorker(sp);
+
+        var conversationId = Guid.NewGuid();
+        var t0 = DateTimeOffset.UtcNow;
+
+        using (var seedScope = sp.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<ChatDbContext>();
+            db.Conversations.Add(new ConversationEntity
+            {
+                Id = conversationId,
+                CustomerId = "cust-conc",
+                CustomerName = "Concurrent User",
+                Status = ConversationStatuses.Active,
+                CreatedAt = t0
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var tasks = Enumerable.Range(0, 10).Select(i =>
+        {
+            var role = i % 2 == 0 ? SenderRoles.Customer : SenderRoles.Agent;
+            var payload = new MessageSentEvent(
+                Guid.NewGuid(),
+                conversationId,
+                role == SenderRoles.Customer ? "cust-conc" : "agt-conc",
+                role,
+                role,
+                $"Concurrent msg #{i}",
+                t0.AddMilliseconds(i * 100));
+            return InvokeProcessEventAsync(worker, Wrap(Guid.NewGuid(), nameof(MessageSentEvent), conversationId, payload, payload.SentAt));
+        });
+
+        await Task.WhenAll(tasks);
+
+        using var verifyScope = sp.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<ChatDbContext>();
+        var conv = await dbVerify.Conversations.AsNoTracking().SingleAsync(c => c.Id == conversationId);
+
+        Assert.Equal(10, conv.MessageCount);
+        Assert.Equal(5, conv.CustomerMessageCount);
+        Assert.Equal(5, conv.AgentMessageCount);
+        Assert.Equal(10, await dbVerify.Messages.CountAsync(m => m.ConversationId == conversationId));
+    }
 }

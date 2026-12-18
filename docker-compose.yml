@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: supportchat-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: support_chat
       POSTGRES_USER: postgres
@@ -19,6 +20,7 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     container_name: supportchat-rabbitmq
+    restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
@@ -26,16 +28,17 @@ services:
       - "5672:5672"
       - "15672:15672"
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
-      retries: 12
+      retries: 15
 
   chat-api:
     build:
       context: .
       dockerfile: src/Chat.Api/Dockerfile
     container_name: supportchat-api
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,12 +53,19 @@ services:
       RabbitMQ__Password: guest
     ports:
       - "5050:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e 'GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   chat-history-worker:
     build:
       context: .
       dockerfile: src/Chat.HistoryWorker/Dockerfile
     container_name: supportchat-history-worker
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy

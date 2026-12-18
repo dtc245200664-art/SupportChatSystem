@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Chat.Api.Hubs;
 using Chat.Api.Messaging;
 using Chat.Contracts;
@@ -35,6 +36,13 @@ public sealed class ChatService(
     IHubContext<ChatHub> hubContext,
     ILogger<ChatService> logger) : IChatService
 {
+    private const int MaxIdLength = 100;
+    private const int MaxNameLength = 200;
+    private const int MaxSubjectLength = 300;
+    private const int MaxContentLength = 4000;
+
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ConversationStateLocks = new();
+
     public async Task<ServiceResult<ConversationDto>> CreateConversationAsync(
         CreateConversationRequest request,
         CancellationToken ct = default)
@@ -47,13 +55,25 @@ public sealed class ChatService(
                 StatusCodes.Status400BadRequest);
         }
 
+        var customerId = request.CustomerId.Trim();
+        var customerName = request.CustomerName.Trim();
+        var subject = string.IsNullOrWhiteSpace(request.Subject) ? null : request.Subject.Trim();
+
+        if (customerId.Length > MaxIdLength || customerName.Length > MaxNameLength || (subject?.Length > MaxSubjectLength))
+        {
+            return ServiceResult<ConversationDto>.Fail(
+                "INVALID_CONVERSATION",
+                $"Vuot qua do dai cho phep (CustomerId <= {MaxIdLength}, CustomerName <= {MaxNameLength}, Subject <= {MaxSubjectLength}).",
+                StatusCodes.Status400BadRequest);
+        }
+
         var now = DateTimeOffset.UtcNow;
         var entity = new ConversationEntity
         {
             Id = Guid.NewGuid(),
-            CustomerId = request.CustomerId.Trim(),
-            CustomerName = request.CustomerName.Trim(),
-            Subject = string.IsNullOrWhiteSpace(request.Subject) ? null : request.Subject.Trim(),
+            CustomerId = customerId,
+            CustomerName = customerName,
+            Subject = subject,
             Status = ConversationStatuses.Waiting,
             CreatedAt = now
         };
@@ -157,40 +177,61 @@ public sealed class ChatService(
                 StatusCodes.Status400BadRequest);
         }
 
-        var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
-        if (entity is null)
+        var agentId = request.AgentId.Trim();
+        var agentName = request.AgentName.Trim();
+        if (agentId.Length > MaxIdLength || agentName.Length > MaxNameLength)
         {
             return ServiceResult<ConversationDto>.Fail(
-                "CONVERSATION_NOT_FOUND",
-                "Khong tim thay phien ho tro.",
-                StatusCodes.Status404NotFound);
-        }
-
-        if (entity.Status != ConversationStatuses.Waiting)
-        {
-            return ServiceResult<ConversationDto>.Fail(
-                "INVALID_STATE",
-                "Chi co the tham gia phien dang o trang thai Waiting.",
+                "INVALID_AGENT",
+                $"Vuot qua do dai cho phep (AgentId <= {MaxIdLength}, AgentName <= {MaxNameLength}).",
                 StatusCodes.Status400BadRequest);
         }
 
-        entity.AgentId = request.AgentId.Trim();
-        entity.AgentName = request.AgentName.Trim();
-        entity.Status = ConversationStatuses.Active;
-        entity.JoinedAt = DateTimeOffset.UtcNow;
+        var stateLock = ConversationStateLocks.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
+        await stateLock.WaitAsync(ct);
+        ConversationDto dto;
+        DateTimeOffset joinedAt;
+        try
+        {
+            var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+            if (entity is null)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_FOUND",
+                    "Khong tim thay phien ho tro.",
+                    StatusCodes.Status404NotFound);
+            }
 
-        await db.SaveChangesAsync(ct);
+            if (entity.Status != ConversationStatuses.Waiting)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "INVALID_STATE",
+                    "Chi co the tham gia phien dang o trang thai Waiting.",
+                    StatusCodes.Status400BadRequest);
+            }
 
-        var dto = entity.ToDto();
+            joinedAt = DateTimeOffset.UtcNow;
+            entity.AgentId = agentId;
+            entity.AgentName = agentName;
+            entity.Status = ConversationStatuses.Active;
+            entity.JoinedAt = joinedAt;
+
+            await db.SaveChangesAsync(ct);
+            dto = entity.ToDto();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
 
         await publisher.PublishAsync(
             MessagingTopology.AgentJoinedRoutingKey,
             nameof(AgentJoinedEvent),
-            entity.Id,
-            new AgentJoinedEvent(entity.Id, entity.AgentId, entity.AgentName, entity.JoinedAt.Value),
+            dto.Id,
+            new AgentJoinedEvent(dto.Id, agentId, agentName, joinedAt),
             ct);
 
-        await hubContext.Clients.Group(ChatHub.GroupName(entity.Id))
+        await hubContext.Clients.Group(ChatHub.GroupName(dto.Id))
             .SendAsync(ChatHubEvents.AgentJoined, dto, ct);
 
         await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);
@@ -231,17 +272,27 @@ public sealed class ChatService(
         }
 
         var role = NormalizeRole(request.SenderRole);
+        var senderId = request.SenderId.Trim();
         var senderName = string.IsNullOrWhiteSpace(request.SenderName)
-            ? request.SenderId.Trim()
+            ? senderId
             : request.SenderName.Trim();
+        var content = request.Content.Trim();
+
+        if (senderId.Length > MaxIdLength || senderName.Length > MaxNameLength || content.Length > MaxContentLength)
+        {
+            return ServiceResult<MessageDto>.Fail(
+                "INVALID_MESSAGE",
+                $"Vuot qua do dai cho phep (SenderId <= {MaxIdLength}, SenderName <= {MaxNameLength}, Content <= {MaxContentLength}).",
+                StatusCodes.Status400BadRequest);
+        }
 
         var msg = new MessageDto(
             Id: Guid.NewGuid(),
             ConversationId: conversationId,
-            SenderId: request.SenderId.Trim(),
+            SenderId: senderId,
             SenderName: senderName,
             SenderRole: role,
-            Content: request.Content.Trim(),
+            Content: content,
             SentAt: DateTimeOffset.UtcNow);
 
         // 1. Realtime delivery via SignalR group (decoupled from DB write)
@@ -268,38 +319,49 @@ public sealed class ChatService(
         string? closedBy = null,
         CancellationToken ct = default)
     {
-        var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
-        if (entity is null)
+        var stateLock = ConversationStateLocks.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
+        await stateLock.WaitAsync(ct);
+        ConversationDto dto;
+        DateTimeOffset closedAt;
+        try
         {
-            return ServiceResult<ConversationDto>.Fail(
-                "CONVERSATION_NOT_FOUND",
-                "Khong tim thay phien ho tro.",
-                StatusCodes.Status404NotFound);
-        }
+            var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+            if (entity is null)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_FOUND",
+                    "Khong tim thay phien ho tro.",
+                    StatusCodes.Status404NotFound);
+            }
 
-        if (entity.Status == ConversationStatuses.Closed)
+            if (entity.Status == ConversationStatuses.Closed)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "ALREADY_CLOSED",
+                    "Phien ho tro nay da dong truoc do.",
+                    StatusCodes.Status400BadRequest);
+            }
+
+            closedAt = DateTimeOffset.UtcNow;
+            entity.Status = ConversationStatuses.Closed;
+            entity.ClosedAt = closedAt;
+
+            await db.SaveChangesAsync(ct);
+            dto = entity.ToDto();
+        }
+        finally
         {
-            return ServiceResult<ConversationDto>.Fail(
-                "ALREADY_CLOSED",
-                "Phien ho tro nay da dong truoc do.",
-                StatusCodes.Status400BadRequest);
+            stateLock.Release();
         }
-
-        entity.Status = ConversationStatuses.Closed;
-        entity.ClosedAt = DateTimeOffset.UtcNow;
-
-        await db.SaveChangesAsync(ct);
-
-        var dto = entity.ToDto();
 
         await publisher.PublishAsync(
             MessagingTopology.ConversationClosedRoutingKey,
             nameof(ConversationClosedEvent),
-            entity.Id,
-            new ConversationClosedEvent(entity.Id, closedBy, entity.ClosedAt.Value),
+            dto.Id,
+            new ConversationClosedEvent(dto.Id, closedBy, closedAt),
             ct);
 
-        await hubContext.Clients.Group(ChatHub.GroupName(entity.Id))
+        await hubContext.Clients.Group(ChatHub.GroupName(dto.Id))
             .SendAsync(ChatHubEvents.ConversationClosed, dto, ct);
 
         await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);

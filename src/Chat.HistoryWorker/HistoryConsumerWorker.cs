@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Chat.Contracts;
@@ -17,6 +18,7 @@ public sealed class HistoryConsumerWorker(
     ILogger<HistoryConsumerWorker> logger) : BackgroundService
 {
     private readonly RabbitMqOptions _options = rabbitOptions.Value;
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _conversationLocks = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -34,7 +36,7 @@ public sealed class HistoryConsumerWorker(
                 channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
 
                 await RabbitMqTopology.DeclareAsync(channel, stoppingToken);
-                await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 16, global: false, cancellationToken: stoppingToken);
+                await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: stoppingToken);
 
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.ReceivedAsync += async (_, ea) =>
@@ -81,6 +83,8 @@ public sealed class HistoryConsumerWorker(
 
     private async Task HandleDeliveryAsync(IChannel channel, BasicDeliverEventArgs ea, CancellationToken ct)
     {
+        const int maxTransientAttempts = 3;
+
         try
         {
             var rawJson = Encoding.UTF8.GetString(ea.Body.Span);
@@ -93,22 +97,77 @@ public sealed class HistoryConsumerWorker(
                 return;
             }
 
-            await ProcessEventAsync(envelope, ct);
-            await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: ct);
+            for (var attempt = 1; attempt <= maxTransientAttempts; attempt++)
+            {
+                try
+                {
+                    await ProcessEventAsync(envelope, ct);
+                    await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: ct);
+                    return;
+                }
+                catch (JsonException)
+                {
+                    throw;
+                }
+                catch (InvalidOperationException)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (attempt < maxTransientAttempts)
+                {
+                    var delayMs = attempt * 350;
+                    logger.LogWarning(
+                        ex,
+                        "Transient error processing delivery {DeliveryTag} (attempt {Attempt}/{Max}). Retrying in {DelayMs}ms...",
+                        ea.DeliveryTag, attempt, maxTransientAttempts, delayMs);
+                    await Task.Delay(delayMs, ct);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            logger.LogInformation("Stopping delivery {DeliveryTag} due to shutdown.", ea.DeliveryTag);
         }
         catch (JsonException ex)
         {
             logger.LogError(ex, "Malformed JSON on delivery {DeliveryTag}. Routing to DLQ.", ea.DeliveryTag);
             await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: ct);
         }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogError(ex, "Permanent payload error on delivery {DeliveryTag}. Routing to DLQ.", ea.DeliveryTag);
+            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: ct);
+        }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed processing delivery {DeliveryTag}. Routing to DLQ.", ea.DeliveryTag);
-            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: false, cancellationToken: ct);
+            var shouldRequeue = !ea.Redelivered;
+            logger.LogError(
+                ex,
+                "Failed processing delivery {DeliveryTag} after retries (Redelivered={Redelivered}). {Action}.",
+                ea.DeliveryTag, ea.Redelivered, shouldRequeue ? "Requeuing once" : "Routing to DLQ");
+            await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: shouldRequeue, cancellationToken: ct);
         }
     }
 
     private async Task ProcessEventAsync(ChatEventEnvelope envelope, CancellationToken ct)
+    {
+        var convLock = _conversationLocks.GetOrAdd(envelope.ConversationId, _ => new SemaphoreSlim(1, 1));
+        await convLock.WaitAsync(ct);
+        try
+        {
+            await ProcessEventCoreAsync(envelope, ct);
+        }
+        finally
+        {
+            convLock.Release();
+        }
+    }
+
+    private async Task ProcessEventCoreAsync(ChatEventEnvelope envelope, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
@@ -129,7 +188,7 @@ public sealed class HistoryConsumerWorker(
         if (conversation is null)
         {
             logger.LogWarning(
-                "Conversation {ConversationId} not found for event {EventType} ({EventId}).",
+                "Conversation {ConversationId} does not exist in DB for event {EventType} ({EventId}); skipping and acknowledging to prevent poison loop.",
                 envelope.ConversationId, envelope.EventType, envelope.EventId);
             return;
         }

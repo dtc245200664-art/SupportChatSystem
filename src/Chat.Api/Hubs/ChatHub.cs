@@ -14,12 +14,37 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
         string participantName,
         string role)
     {
+        if (conversationId == Guid.Empty
+            || string.IsNullOrWhiteSpace(participantId)
+            || string.IsNullOrWhiteSpace(participantName)
+            || string.IsNullOrWhiteSpace(role))
+        {
+            await Clients.Caller.SendAsync(
+                ChatHubEvents.Error,
+                new ApiError("INVALID_PARTICIPANT", "Thieu thong tin thanh vien khi tham gia nhom."),
+                Context.ConnectionAborted);
+            return;
+        }
+
+        var trimmedId = participantId.Trim();
+        var trimmedName = participantName.Trim();
+        var trimmedRole = role.Trim();
+        if (trimmedId.Length > 100 || trimmedName.Length > 200 || trimmedRole.Length > 32)
+        {
+            await Clients.Caller.SendAsync(
+                ChatHubEvents.Error,
+                new ApiError("INVALID_PARTICIPANT", "Thong tin thanh vien vuot qua do dai cho phep."),
+                Context.ConnectionAborted);
+            return;
+        }
+
         var conversation = await chatService.GetConversationByIdAsync(conversationId, Context.ConnectionAborted);
         if (conversation is null)
         {
             await Clients.Caller.SendAsync(
                 ChatHubEvents.Error,
-                new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
+                new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."),
+                Context.ConnectionAborted);
             return;
         }
 
@@ -28,16 +53,16 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
 
         logger.LogInformation(
             "Connection {ConnectionId} ({Role}:{ParticipantId}) joined group {Group}",
-            Context.ConnectionId, role, participantId, group);
+            Context.ConnectionId, trimmedRole, trimmedId, group);
 
         await Clients.Group(group).SendAsync(
             ChatHubEvents.ParticipantJoinedGroup,
             new
             {
                 conversationId,
-                participantId,
-                participantName,
-                role,
+                participantId = trimmedId,
+                participantName = trimmedName,
+                role = trimmedRole,
                 joinedAt = DateTimeOffset.UtcNow
             },
             Context.ConnectionAborted);
@@ -89,5 +114,46 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
         {
             await Clients.Caller.SendAsync(ChatHubEvents.Error, result.Error, Context.ConnectionAborted);
         }
+    }
+
+    public async Task SendTyping(
+        Guid conversationId,
+        string participantId,
+        string participantName,
+        string role,
+        bool isTyping)
+    {
+        if (conversationId == Guid.Empty || string.IsNullOrWhiteSpace(participantId))
+        {
+            return;
+        }
+
+        var group = GroupName(conversationId);
+        await Clients.OthersInGroup(group).SendAsync(
+            ChatHubEvents.Typing,
+            new
+            {
+                conversationId,
+                participantId = participantId.Trim(),
+                participantName = string.IsNullOrWhiteSpace(participantName) ? participantId.Trim() : participantName.Trim(),
+                role = string.IsNullOrWhiteSpace(role) ? SenderRoles.Customer : role.Trim(),
+                isTyping,
+                timestamp = DateTimeOffset.UtcNow
+            },
+            Context.ConnectionAborted);
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (exception is not null)
+        {
+            logger.LogWarning(exception, "SignalR connection {ConnectionId} disconnected with error.", Context.ConnectionId);
+        }
+        else
+        {
+            logger.LogInformation("SignalR connection {ConnectionId} disconnected cleanly.", Context.ConnectionId);
+        }
+
+        return base.OnDisconnectedAsync(exception);
     }
 }

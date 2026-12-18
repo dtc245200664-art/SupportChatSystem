@@ -34,5 +34,6 @@ public static class ChatHubEvents
     public const string ConversationClosed = "ConversationClosed";
     public const string ParticipantJoinedGroup = "ParticipantJoinedGroup";
     public const string ConversationUpdated = "ConversationUpdated";
+    public const string Typing = "Typing";
     public const string Error = "Error";
 }

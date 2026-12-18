@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Chat.Contracts;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -16,7 +17,7 @@ var createRes = await http.PostAsJsonAsync("/conversations",
 if (createRes.StatusCode != HttpStatusCode.Created)
 {
     await PrintApiErrorAsync(createRes);
-    return;
+    return 1;
 }
 
 var conv = await createRes.Content.ReadFromJsonAsync<ConversationDto>()
@@ -67,6 +68,11 @@ await customerHub.InvokeAsync("SendMessage", conv.Id, "CUS01", "Nguyen Van A", S
 // 4. Dong phien ho tro (Active -> Closed)
 Console.WriteLine("\n[4] POST /conversations/{id}/close - Dong phien ho tro");
 var closeRes = await http.PostAsync($"/conversations/{conv.Id}/close?closedBy=AGT01", null);
+if (closeRes.StatusCode != HttpStatusCode.OK)
+{
+    await PrintApiErrorAsync(closeRes);
+    return 1;
+}
 var closedConv = await closeRes.Content.ReadFromJsonAsync<ConversationDto>();
 Console.WriteLine($"    Closed: {closedConv?.Id} | Status: {closedConv?.Status}");
 
@@ -80,9 +86,19 @@ foreach (var m in history)
 {
     Console.WriteLine($"    - [{m.SentAt:HH:mm:ss}] ({m.SenderRole}) {m.SenderName}: {m.Content}");
 }
+if (history.Count != 3)
+{
+    Console.Error.WriteLine($"    ERROR: Expected 3 persisted messages, got {history.Count}.");
+    return 1;
+}
 
 var summary = await http.GetFromJsonAsync<ConversationSummaryDto>($"/conversations/{conv.Id}/summary");
 Console.WriteLine($"    Summary: Total={summary?.TotalMessages}, Customer={summary?.CustomerMessages}, Agent={summary?.AgentMessages}, FirstReply={summary?.FirstResponseSeconds}s");
+if (summary is null || summary.TotalMessages != 3 || summary.CustomerMessages != 2 || summary.AgentMessages != 1)
+{
+    Console.Error.WriteLine("    ERROR: Summary counters do not match expected values (3 total, 2 customer, 1 agent).");
+    return 1;
+}
 
 // 6. Kiem tra gui tin nhan vao phien da dong -> 400 BadRequest
 Console.WriteLine("\n[6] Kiem tra gui tin nhan vao phien da dong (expected 400)");
@@ -90,9 +106,36 @@ var invalidRes = await http.PostAsJsonAsync($"/conversations/{conv.Id}/messages"
     new SendMessageRequest("CUS01", "Nguyen Van A", SenderRoles.Customer, "Alo con ai khong?"));
 Console.WriteLine($"    HTTP {(int)invalidRes.StatusCode} {invalidRes.StatusCode}");
 await PrintApiErrorAsync(invalidRes);
+if (invalidRes.StatusCode != HttpStatusCode.BadRequest)
+{
+    Console.Error.WriteLine($"    ERROR: Expected 400 BadRequest for closed conversation, got {(int)invalidRes.StatusCode}.");
+    return 1;
+}
+
+return 0;
 
 static async Task PrintApiErrorAsync(HttpResponseMessage response)
 {
-    var error = await response.Content.ReadFromJsonAsync<ApiError>();
-    Console.WriteLine($"    Error [{error?.Code}]: {error?.Message}");
+    var body = await response.Content.ReadAsStringAsync();
+    if (string.IsNullOrWhiteSpace(body))
+    {
+        Console.WriteLine($"    Error HTTP {(int)response.StatusCode}: (empty body)");
+        return;
+    }
+
+    try
+    {
+        var error = JsonSerializer.Deserialize<ApiError>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (error is not null && (!string.IsNullOrWhiteSpace(error.Code) || !string.IsNullOrWhiteSpace(error.Message)))
+        {
+            Console.WriteLine($"    Error [{error.Code}]: {error.Message}");
+            return;
+        }
+    }
+    catch (JsonException)
+    {
+        // Fall back to raw response body
+    }
+
+    Console.WriteLine($"    Error HTTP {(int)response.StatusCode}: {body}");
 }
