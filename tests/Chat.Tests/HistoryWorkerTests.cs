@@ -344,4 +344,95 @@ public sealed class HistoryWorkerTests
         Assert.Equal(5, conv.AgentMessageCount);
         Assert.Equal(10, await dbVerify.Messages.CountAsync(m => m.ConversationId == conversationId));
     }
+
+    [Fact]
+    public async Task ProcessEvent_ConversationTransferredAndReopened_UpdatesStateAndAuditLogsIdempotently()
+    {
+        var dbName = $"HistoryTransferReopen_{Guid.NewGuid():N}";
+        await using var sp = TestDbFactory.CreateServiceProvider(dbName);
+        var worker = CreateWorker(sp);
+
+        var conversationId = Guid.NewGuid();
+        var t0 = new DateTimeOffset(2026, 6, 5, 9, 0, 0, TimeSpan.Zero);
+        var tTransfer = t0.AddMinutes(2);
+        var tClose = t0.AddMinutes(5);
+        var tReopen = t0.AddMinutes(10);
+
+        using (var seedScope = sp.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<ChatDbContext>();
+            db.Conversations.Add(new ConversationEntity
+            {
+                Id = conversationId,
+                CustomerId = "cust-tr-reopen",
+                CustomerName = "Minh Khoi",
+                AgentId = "agent-lan",
+                AgentName = "Tu van vien Lan",
+                Status = ConversationStatuses.Active,
+                CreatedAt = t0,
+                JoinedAt = t0.AddSeconds(10)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // 1. ConversationTransferredEvent (processed twice with same EventId -> idempotent)
+        var transferEventId = Guid.NewGuid();
+        var transferEnvelope = Wrap(
+            transferEventId,
+            nameof(ConversationTransferredEvent),
+            conversationId,
+            new ConversationTransferredEvent(
+                conversationId,
+                "agent-lan",
+                "Tu van vien Lan",
+                "agent-minh",
+                "Tu van vien Minh",
+                "admin@support.vn",
+                tTransfer),
+            tTransfer);
+
+        await InvokeProcessEventAsync(worker, transferEnvelope);
+        await InvokeProcessEventAsync(worker, transferEnvelope);
+
+        // 2. ConversationClosedEvent -> marks Closed
+        await InvokeProcessEventAsync(worker, Wrap(
+            Guid.NewGuid(),
+            nameof(ConversationClosedEvent),
+            conversationId,
+            new ConversationClosedEvent(conversationId, "agent-minh", tClose),
+            tClose));
+
+        // 3. ConversationReopenedEvent (processed twice with same EventId -> idempotent)
+        var reopenEventId = Guid.NewGuid();
+        var reopenEnvelope = Wrap(
+            reopenEventId,
+            nameof(ConversationReopenedEvent),
+            conversationId,
+            new ConversationReopenedEvent(conversationId, "admin@support.vn", tReopen),
+            tReopen);
+
+        await InvokeProcessEventAsync(worker, reopenEnvelope);
+        await InvokeProcessEventAsync(worker, reopenEnvelope);
+
+        using var verifyScope = sp.CreateScope();
+        var dbVerify = verifyScope.ServiceProvider.GetRequiredService<ChatDbContext>();
+
+        var conv = await dbVerify.Conversations.AsNoTracking().SingleAsync(c => c.Id == conversationId);
+        Assert.Equal("agent-minh", conv.AgentId);
+        Assert.Equal("Tu van vien Minh", conv.AgentName);
+        Assert.Equal(ConversationStatuses.Active, conv.Status);
+        Assert.Null(conv.ClosedAt);
+
+        var logs = await dbVerify.ConversationEventLogs.AsNoTracking()
+            .Where(e => e.ConversationId == conversationId)
+            .OrderBy(e => e.OccurredAt)
+            .ToListAsync();
+
+        Assert.Equal(3, logs.Count);
+        Assert.Equal(nameof(ConversationTransferredEvent), logs[0].EventType);
+        Assert.Equal(transferEventId, logs[0].EventId);
+        Assert.Equal(nameof(ConversationClosedEvent), logs[1].EventType);
+        Assert.Equal(nameof(ConversationReopenedEvent), logs[2].EventType);
+        Assert.Equal(reopenEventId, logs[2].EventId);
+    }
 }
