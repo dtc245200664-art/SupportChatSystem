@@ -21,3 +21,7 @@
 - API Health: `GET http://localhost:5050/health`
 
 <!-- Quickstart verified -->
+
+## Testing
+- Run all 78 unit tests: `dotnet test SupportChatSystem.slnx -c Release`
+
