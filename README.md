@@ -41,15 +41,30 @@ Customer Client <---> SignalR Hub (/hubs/chat) <---> Agent Client
 | Method | Endpoint | Mô tả |
 | :--- | :--- | :--- |
 | `GET` | `/health` | Kiểm tra trạng thái dịch vụ `Chat.Api`. |
-| `POST` | `/conversations` | Tạo phiên hỗ trợ mới (trạng thái `Waiting`). |
-| `GET` | `/conversations?status=` | Danh sách phiên hỗ trợ (lọc theo `Waiting`, `Active`, `Closed`). |
+| `POST` | `/auth/register` | Đăng ký tài khoản `Customer` mới, trả về JWT `AccessToken` và thông tin user (`201`/`400`/`409`). |
+| `POST` | `/auth/login` | Đăng nhập bằng email & mật khẩu, trả về JWT `AccessToken` (`200`/`401`). |
+| `GET` | `/auth/me` | Trả về thông tin tài khoản hiện tại từ JWT (`[Authorize]`). |
+| `GET` | `/auth/agents` | Danh sách nhân viên (`Agent`/`Admin`) kèm số phiên đang xử lý. |
+| `GET` | `/stats/overview` | Thống kê toàn hệ thống (số phiên `Waiting`/`Active`/`Closed`, tổng tin nhắn, thời gian phản hồi trung bình, điểm CSAT trung bình, số nhân viên online). |
+| `POST` | `/conversations` | Tạo phiên hỗ trợ mới (trạng thái `Waiting`, hỗ trợ `category`, `priority`). |
+| `GET` | `/conversations?status=&mine=` | Danh sách phiên hỗ trợ (lọc theo `Waiting`, `Active`, `Closed`; `mine=true` lọc theo khách hàng từ JWT). |
 | `GET` | `/conversations/{id}` | Chi tiết một phiên hỗ trợ. |
 | `POST` | `/conversations/{id}/join` | Nhân viên tham gia phiên (`Waiting` -> `Active`). |
 | `POST` | `/conversations/{id}/messages` | Gửi tin nhắn qua REST (broadcast SignalR + publish RabbitMQ). |
 | `GET` | `/conversations/{id}/messages` | Tra cứu lịch sử tin nhắn đã được `HistoryWorker` lưu trong PostgreSQL. |
 | `POST` | `/conversations/{id}/close` | Đóng phiên (`Closed`), phát sự kiện `ConversationClosedEvent` vào RabbitMQ và SignalR. |
+| `POST` | `/conversations/{id}/rate` | Đánh giá CSAT (`1..5` sao + nhận xét) cho phiên đã `Closed` và broadcast `ConversationUpdated`. |
 | `GET` | `/conversations/{id}/summary` | Thống kê hội thoại (tổng tin nhắn, thời gian phản hồi đầu tiên, thời lượng phiên). |
 | `GET` | `/conversations/{id}/events` | Audit log các sự kiện đã được `HistoryWorker` xử lý. |
+
+### Tài khoản Demo (tự động seed khi khởi tạo DB)
+
+| Vai trò | Email | Mật khẩu | Phòng ban |
+| :--- | :--- | :--- | :--- |
+| `Admin` | `admin@support.vn` | `Admin@123` | Operations |
+| `Agent` | `lan.agent@support.vn` | `Agent@123` | Orders & Billing |
+| `Agent` | `minh.agent@support.vn` | `Agent@123` | Technical Support |
+| `Customer` | `khachhang@gmail.com` | `Customer@123` | — |
 
 ### SignalR Hub (`/hubs/chat`)
 

@@ -26,6 +26,10 @@ public sealed class ConversationLifecycleTests
         Assert.Equal("cust-01", created.CustomerId);
         Assert.Equal("Nguyen Van A", created.CustomerName);
         Assert.Equal("Ho tro thanh toan", created.Subject);
+        Assert.Equal(TicketCategories.General, created.Category);
+        Assert.Equal(TicketPriorities.Normal, created.Priority);
+        Assert.Null(created.Rating);
+        Assert.Null(created.RatingComment);
         Assert.Null(created.AgentId);
         Assert.Null(created.JoinedAt);
         Assert.Null(created.ClosedAt);
@@ -252,5 +256,59 @@ public sealed class ConversationLifecycleTests
 
         Assert.Equal(1, results.Count(r => r.IsSuccess));
         Assert.Equal(2, results.Count(r => !r.IsSuccess && r.StatusCode == 400 && r.Error?.Code == "INVALID_STATE"));
+    }
+
+    [Fact]
+    public async Task CreateConversation_WithCategoryAndPriority_PersistsAndNormalizesFields()
+    {
+        var (service, db, _, _) = TestDbFactory.CreateChatService();
+        await using var _ = db;
+
+        var result = await service.CreateConversationAsync(
+            new CreateConversationRequest(
+                CustomerId: "cust-ent-1",
+                CustomerName: "Le Thi C",
+                Subject: "Loi thanh toan the",
+                Category: "  Orders & Billing  ",
+                Priority: "urgent"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(201, result.StatusCode);
+
+        var dto = result.Value!;
+        Assert.Equal(TicketCategories.OrdersAndBilling, dto.Category);
+        Assert.Equal(TicketPriorities.Urgent, dto.Priority);
+        Assert.Null(dto.Rating);
+        Assert.Null(dto.RatingComment);
+
+        var fetched = await service.GetConversationByIdAsync(dto.Id);
+        Assert.NotNull(fetched);
+        Assert.Equal(TicketCategories.OrdersAndBilling, fetched!.Category);
+        Assert.Equal(TicketPriorities.Urgent, fetched.Priority);
+    }
+
+    [Fact]
+    public async Task GetConversationsForCustomer_FiltersByIdOrEmailAndOptionalStatus()
+    {
+        var (service, db, _, _) = TestDbFactory.CreateChatService();
+        await using var _ = db;
+
+        var customerGuid = Guid.NewGuid().ToString();
+        var customerEmail = "khachhang@gmail.com";
+
+        var c1 = (await service.CreateConversationAsync(new CreateConversationRequest(customerGuid, "User 1", "Ticket 1"))).Value!;
+        var c2 = (await service.CreateConversationAsync(new CreateConversationRequest(customerEmail, "User 1", "Ticket 2"))).Value!;
+        await service.CreateConversationAsync(new CreateConversationRequest("other-customer", "Other", "Other ticket"));
+
+        await service.CloseConversationAsync(c2.Id, customerGuid);
+
+        var allMine = await service.GetConversationsForCustomerAsync(null, customerGuid, customerEmail);
+        Assert.Equal(2, allMine.Count);
+        Assert.Contains(allMine, c => c.Id == c1.Id);
+        Assert.Contains(allMine, c => c.Id == c2.Id);
+
+        var closedMine = await service.GetConversationsForCustomerAsync(ConversationStatuses.Closed, customerGuid, customerEmail);
+        var onlyClosed = Assert.Single(closedMine);
+        Assert.Equal(c2.Id, onlyClosed.Id);
     }
 }
