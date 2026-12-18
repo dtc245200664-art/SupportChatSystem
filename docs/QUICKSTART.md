@@ -16,3 +16,7 @@
 - Rebuild stack: `docker compose up --build -d`
 - Stop stack: `docker compose down`
 
+
+## Health Check
+- API Health: `GET http://localhost:5050/health`
+
