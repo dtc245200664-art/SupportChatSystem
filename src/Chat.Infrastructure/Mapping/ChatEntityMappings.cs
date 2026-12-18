@@ -5,6 +5,15 @@ namespace Chat.Infrastructure.Mapping;
 
 public static class ChatEntityMappings
 {
+    public static UserDto ToDto(this UserEntity entity) => new(
+        Id: entity.Id,
+        Email: entity.Email,
+        FullName: entity.FullName,
+        Role: entity.Role,
+        Department: entity.Department,
+        CreatedAt: entity.CreatedAt,
+        LastLoginAt: entity.LastLoginAt);
+
     public static ConversationDto ToDto(this ConversationEntity entity) => new(
         Id: entity.Id,
         CustomerId: entity.CustomerId,
@@ -20,7 +29,11 @@ public static class ChatEntityMappings
         CustomerMessageCount: entity.CustomerMessageCount,
         AgentMessageCount: entity.AgentMessageCount,
         FirstAgentReplyAt: entity.FirstAgentReplyAt,
-        LastMessageAt: entity.LastMessageAt);
+        LastMessageAt: entity.LastMessageAt,
+        Category: entity.Category,
+        Priority: entity.Priority,
+        Rating: entity.Rating,
+        RatingComment: entity.RatingComment);
 
     public static MessageDto ToDto(this MessageEntity entity) => new(
         Id: entity.Id,

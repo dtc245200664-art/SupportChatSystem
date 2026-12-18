@@ -5,12 +5,28 @@ namespace Chat.Infrastructure.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {
+    public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<ConversationEntity> Conversations => Set<ConversationEntity>();
     public DbSet<MessageEntity> Messages => Set<MessageEntity>();
     public DbSet<ConversationEventLogEntity> ConversationEventLogs => Set<ConversationEventLogEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<UserEntity>(entity =>
+        {
+            entity.ToTable("users");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Email).HasMaxLength(256).IsRequired();
+            entity.Property(x => x.FullName).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.PasswordHash).HasMaxLength(512).IsRequired();
+            entity.Property(x => x.Role).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Department).HasMaxLength(100);
+
+            entity.HasIndex(x => x.Email).IsUnique();
+            entity.HasIndex(x => x.Role);
+        });
+
         modelBuilder.Entity<ConversationEntity>(entity =>
         {
             entity.ToTable("conversations");
@@ -22,9 +38,13 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.Property(x => x.AgentName).HasMaxLength(200);
             entity.Property(x => x.Subject).HasMaxLength(300);
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Category).HasMaxLength(100).IsRequired().HasDefaultValue("General");
+            entity.Property(x => x.Priority).HasMaxLength(32).IsRequired().HasDefaultValue("Normal");
+            entity.Property(x => x.RatingComment).HasMaxLength(1000);
 
             entity.HasIndex(x => x.Status);
             entity.HasIndex(x => x.CreatedAt);
+            entity.HasIndex(x => x.CustomerId);
         });
 
         modelBuilder.Entity<MessageEntity>(entity =>

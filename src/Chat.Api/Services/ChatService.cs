@@ -21,6 +21,7 @@ public interface IChatService
 {
     Task<ServiceResult<ConversationDto>> CreateConversationAsync(CreateConversationRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<ConversationDto>> GetConversationsAsync(string? status, CancellationToken ct = default);
+    Task<IReadOnlyList<ConversationDto>> GetConversationsForCustomerAsync(string? status, string? customerId, string? customerEmail, CancellationToken ct = default);
     Task<ConversationDto?> GetConversationByIdAsync(Guid id, CancellationToken ct = default);
     Task<ServiceResult<IReadOnlyList<MessageDto>>> GetMessagesAsync(Guid conversationId, CancellationToken ct = default);
     Task<ConversationSummaryDto?> GetSummaryAsync(Guid conversationId, CancellationToken ct = default);
@@ -28,18 +29,24 @@ public interface IChatService
     Task<ServiceResult<ConversationDto>> JoinConversationAsync(Guid conversationId, JoinConversationRequest request, CancellationToken ct = default);
     Task<ServiceResult<MessageDto>> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken ct = default);
     Task<ServiceResult<ConversationDto>> CloseConversationAsync(Guid conversationId, string? closedBy = null, CancellationToken ct = default);
+    Task<ServiceResult<ConversationDto>> RateConversationAsync(Guid conversationId, RateConversationRequest request, CancellationToken ct = default);
+    Task<OverviewStatsDto> GetOverviewStatsAsync(CancellationToken ct = default);
 }
 
 public sealed class ChatService(
     ChatDbContext db,
     IChatEventPublisher publisher,
     IHubContext<ChatHub> hubContext,
-    ILogger<ChatService> logger) : IChatService
+    ILogger<ChatService> logger,
+    IPresenceTracker? presenceTracker = null) : IChatService
 {
     private const int MaxIdLength = 100;
     private const int MaxNameLength = 200;
     private const int MaxSubjectLength = 300;
+    private const int MaxCategoryLength = 100;
+    private const int MaxPriorityLength = 32;
     private const int MaxContentLength = 4000;
+    private const int MaxRatingCommentLength = 1000;
 
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ConversationStateLocks = new();
 
@@ -58,8 +65,14 @@ public sealed class ChatService(
         var customerId = request.CustomerId.Trim();
         var customerName = request.CustomerName.Trim();
         var subject = string.IsNullOrWhiteSpace(request.Subject) ? null : request.Subject.Trim();
+        var category = string.IsNullOrWhiteSpace(request.Category) ? TicketCategories.General : request.Category.Trim();
+        var priority = NormalizePriority(request.Priority);
 
-        if (customerId.Length > MaxIdLength || customerName.Length > MaxNameLength || (subject?.Length > MaxSubjectLength))
+        if (customerId.Length > MaxIdLength
+            || customerName.Length > MaxNameLength
+            || (subject?.Length > MaxSubjectLength)
+            || category.Length > MaxCategoryLength
+            || priority.Length > MaxPriorityLength)
         {
             return ServiceResult<ConversationDto>.Fail(
                 "INVALID_CONVERSATION",
@@ -74,6 +87,8 @@ public sealed class ChatService(
             CustomerId = customerId,
             CustomerName = customerName,
             Subject = subject,
+            Category = category,
+            Priority = priority,
             Status = ConversationStatuses.Waiting,
             CreatedAt = now
         };
@@ -103,6 +118,43 @@ public sealed class ChatService(
         {
             var normalized = status.Trim().ToLowerInvariant();
             query = query.Where(c => c.Status.ToLower() == normalized);
+        }
+
+        var items = await query
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+
+        return items.Select(c => c.ToDto()).ToList();
+    }
+
+    public async Task<IReadOnlyList<ConversationDto>> GetConversationsForCustomerAsync(
+        string? status,
+        string? customerId,
+        string? customerEmail,
+        CancellationToken ct = default)
+    {
+        IQueryable<ConversationEntity> query = db.Conversations.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var normalized = status.Trim().ToLowerInvariant();
+            query = query.Where(c => c.Status.ToLower() == normalized);
+        }
+
+        var idNorm = customerId?.Trim().ToLowerInvariant();
+        var emailNorm = customerEmail?.Trim().ToLowerInvariant();
+
+        if (!string.IsNullOrEmpty(idNorm) && !string.IsNullOrEmpty(emailNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == idNorm || c.CustomerId.ToLower() == emailNorm);
+        }
+        else if (!string.IsNullOrEmpty(idNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == idNorm);
+        }
+        else if (!string.IsNullOrEmpty(emailNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == emailNorm);
         }
 
         var items = await query
@@ -367,6 +419,126 @@ public sealed class ChatService(
         await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);
 
         return ServiceResult<ConversationDto>.Ok(dto);
+    }
+
+    public async Task<ServiceResult<ConversationDto>> RateConversationAsync(
+        Guid conversationId,
+        RateConversationRequest request,
+        CancellationToken ct = default)
+    {
+        if (request.Rating < 1 || request.Rating > 5)
+        {
+            return ServiceResult<ConversationDto>.Fail(
+                "INVALID_RATING",
+                "Diem danh gia phai nam trong khoang tu 1 den 5.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var comment = string.IsNullOrWhiteSpace(request.Comment) ? null : request.Comment.Trim();
+        if (comment?.Length > MaxRatingCommentLength)
+        {
+            return ServiceResult<ConversationDto>.Fail(
+                "INVALID_RATING",
+                $"Nhan xet khong duoc vuot qua {MaxRatingCommentLength} ky tu.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var stateLock = ConversationStateLocks.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
+        await stateLock.WaitAsync(ct);
+        ConversationDto dto;
+        try
+        {
+            var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+            if (entity is null)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_FOUND",
+                    "Khong tim thay phien ho tro.",
+                    StatusCodes.Status404NotFound);
+            }
+
+            if (entity.Status != ConversationStatuses.Closed)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_CLOSED",
+                    "Chi co the danh gia phien ho tro da dong.",
+                    StatusCodes.Status400BadRequest);
+            }
+
+            entity.Rating = request.Rating;
+            entity.RatingComment = comment;
+
+            await db.SaveChangesAsync(ct);
+            dto = entity.ToDto();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);
+
+        return ServiceResult<ConversationDto>.Ok(dto);
+    }
+
+    public async Task<OverviewStatsDto> GetOverviewStatsAsync(CancellationToken ct = default)
+    {
+        var conversations = await db.Conversations.AsNoTracking()
+            .Select(c => new
+            {
+                c.Status,
+                c.MessageCount,
+                c.CreatedAt,
+                c.FirstAgentReplyAt,
+                c.Rating
+            })
+            .ToListAsync(ct);
+
+        var persistedMessagesCount = await db.Messages.AsNoTracking().CountAsync(ct);
+        var conversationMessageSum = conversations.Sum(c => c.MessageCount);
+
+        var firstResponseDurations = conversations
+            .Where(c => c.FirstAgentReplyAt.HasValue)
+            .Select(c => (c.FirstAgentReplyAt!.Value - c.CreatedAt).TotalSeconds)
+            .ToList();
+
+        double? avgFirstResponse = firstResponseDurations.Count > 0
+            ? Math.Round(firstResponseDurations.Average(), 2)
+            : null;
+
+        var ratings = conversations
+            .Where(c => c.Rating.HasValue)
+            .Select(c => (double)c.Rating!.Value)
+            .ToList();
+
+        double? avgRating = ratings.Count > 0
+            ? Math.Round(ratings.Average(), 2)
+            : null;
+
+        return new OverviewStatsDto(
+            TotalConversations: conversations.Count,
+            WaitingCount: conversations.Count(c => c.Status == ConversationStatuses.Waiting),
+            ActiveCount: conversations.Count(c => c.Status == ConversationStatuses.Active),
+            ClosedCount: conversations.Count(c => c.Status == ConversationStatuses.Closed),
+            TotalMessages: Math.Max(conversationMessageSum, persistedMessagesCount),
+            AverageFirstResponseSeconds: avgFirstResponse,
+            AverageRating: avgRating,
+            OnlineAgents: presenceTracker?.GetOnlineAgentCount() ?? 0);
+    }
+
+    private static string NormalizePriority(string? priority)
+    {
+        if (string.IsNullOrWhiteSpace(priority))
+            return TicketPriorities.Normal;
+
+        return priority.Trim().ToLowerInvariant() switch
+        {
+            "low" => TicketPriorities.Low,
+            "normal" => TicketPriorities.Normal,
+            "high" => TicketPriorities.High,
+            "urgent" => TicketPriorities.Urgent,
+            _ => priority.Trim()
+        };
     }
 
     private static string NormalizeRole(string? role)

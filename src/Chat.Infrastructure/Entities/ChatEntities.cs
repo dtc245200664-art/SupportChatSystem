@@ -2,6 +2,18 @@ using Chat.Contracts;
 
 namespace Chat.Infrastructure.Entities;
 
+public sealed class UserEntity
+{
+    public Guid Id { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public string Role { get; set; } = UserRoles.Customer;
+    public string? Department { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? LastLoginAt { get; set; }
+}
+
 public sealed class ConversationEntity
 {
     public Guid Id { get; set; }
@@ -11,6 +23,10 @@ public sealed class ConversationEntity
     public string? AgentName { get; set; }
     public string? Subject { get; set; }
     public string Status { get; set; } = ConversationStatuses.Waiting;
+    public string Category { get; set; } = TicketCategories.General;
+    public string Priority { get; set; } = TicketPriorities.Normal;
+    public int? Rating { get; set; }
+    public string? RatingComment { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? JoinedAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }

@@ -1,12 +1,34 @@
+using System.Security.Claims;
 using Chat.Api.Services;
 using Chat.Contracts;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Chat.Api.Hubs;
 
-public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) : Hub
+public sealed class ChatHub(
+    IChatService chatService,
+    ILogger<ChatHub> logger,
+    IPresenceTracker? presenceTracker = null) : Hub
 {
     public static string GroupName(Guid conversationId) => $"conversation:{conversationId:N}";
+
+    public override Task OnConnectedAsync()
+    {
+        if (Context.User?.Identity?.IsAuthenticated == true)
+        {
+            var role = Context.User.FindFirstValue(ClaimTypes.Role);
+            if (string.Equals(role, UserRoles.Agent, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase))
+            {
+                var agentKey = Context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? Context.User.FindFirstValue(ClaimTypes.Email)
+                    ?? Context.ConnectionId;
+                presenceTracker?.AgentConnected(Context.ConnectionId, agentKey);
+            }
+        }
+
+        return base.OnConnectedAsync();
+    }
 
     public async Task JoinConversationGroup(
         Guid conversationId,
@@ -51,6 +73,12 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
         var group = GroupName(conversationId);
         await Groups.AddToGroupAsync(Context.ConnectionId, group, Context.ConnectionAborted);
 
+        if (string.Equals(trimmedRole, UserRoles.Agent, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmedRole, UserRoles.Admin, StringComparison.OrdinalIgnoreCase))
+        {
+            presenceTracker?.AgentConnected(Context.ConnectionId, trimmedId);
+        }
+
         logger.LogInformation(
             "Connection {ConnectionId} ({Role}:{ParticipantId}) joined group {Group}",
             Context.ConnectionId, trimmedRole, trimmedId, group);
@@ -87,6 +115,7 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(conversationId), Context.ConnectionAborted);
+        presenceTracker?.AgentConnected(Context.ConnectionId, agentId);
     }
 
     public async Task SendMessage(
@@ -145,6 +174,8 @@ public sealed class ChatHub(IChatService chatService, ILogger<ChatHub> logger) :
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
+        presenceTracker?.ConnectionDisconnected(Context.ConnectionId);
+
         if (exception is not null)
         {
             logger.LogWarning(exception, "SignalR connection {ConnectionId} disconnected with error.", Context.ConnectionId);

@@ -3,7 +3,9 @@ namespace Chat.Contracts;
 public sealed record CreateConversationRequest(
     string CustomerId,
     string CustomerName,
-    string? Subject = null);
+    string? Subject = null,
+    string? Category = null,
+    string? Priority = null);
 
 public sealed record JoinConversationRequest(
     string AgentId,
@@ -14,6 +16,10 @@ public sealed record SendMessageRequest(
     string SenderName,
     string SenderRole,
     string Content);
+
+public sealed record RateConversationRequest(
+    int Rating,
+    string? Comment = null);
 
 public sealed record ConversationDto(
     Guid Id,
@@ -30,7 +36,11 @@ public sealed record ConversationDto(
     int CustomerMessageCount,
     int AgentMessageCount,
     DateTimeOffset? FirstAgentReplyAt,
-    DateTimeOffset? LastMessageAt);
+    DateTimeOffset? LastMessageAt,
+    string Category = TicketCategories.General,
+    string Priority = TicketPriorities.Normal,
+    int? Rating = null,
+    string? RatingComment = null);
 
 public sealed record MessageDto(
     Guid Id,
@@ -61,5 +71,47 @@ public sealed record ConversationSummaryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? JoinedAt,
     DateTimeOffset? ClosedAt);
+
+public sealed record RegisterRequest(
+    string Email,
+    string FullName,
+    string Password);
+
+public sealed record LoginRequest(
+    string Email,
+    string Password);
+
+public sealed record UserDto(
+    Guid Id,
+    string Email,
+    string FullName,
+    string Role,
+    string? Department,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastLoginAt);
+
+public sealed record AuthResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    UserDto User);
+
+public sealed record AgentSummaryDto(
+    Guid Id,
+    string Email,
+    string FullName,
+    string Role,
+    string? Department,
+    int ActiveConversationCount,
+    DateTimeOffset? LastLoginAt);
+
+public sealed record OverviewStatsDto(
+    int TotalConversations,
+    int WaitingCount,
+    int ActiveCount,
+    int ClosedCount,
+    int TotalMessages,
+    double? AverageFirstResponseSeconds,
+    double? AverageRating,
+    int OnlineAgents);
 
 public sealed record ApiError(string Code, string Message);

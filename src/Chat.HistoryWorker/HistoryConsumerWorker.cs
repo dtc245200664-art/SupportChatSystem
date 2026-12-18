@@ -299,6 +299,15 @@ public sealed class HistoryConsumerWorker(
                 using var scope = scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
                 await db.Database.EnsureCreatedAsync(ct);
+                if (db.Database.IsNpgsql())
+                {
+                    await db.Database.ExecuteSqlRawAsync("""
+                        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Category" character varying(100) NOT NULL DEFAULT 'General';
+                        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Priority" character varying(32) NOT NULL DEFAULT 'Normal';
+                        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Rating" integer NULL;
+                        ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "RatingComment" character varying(1000) NULL;
+                        """, ct);
+                }
                 logger.LogInformation("HistoryWorker verified PostgreSQL schema.");
                 return;
             }

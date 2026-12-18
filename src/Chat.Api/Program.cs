@@ -1,10 +1,17 @@
+using System.Security.Claims;
+using System.Text;
+using Chat.Api.Auth;
 using Chat.Api.Hubs;
 using Chat.Api.Messaging;
 using Chat.Api.Services;
 using Chat.Contracts;
+using Chat.Infrastructure.Entities;
 using Chat.Infrastructure.Messaging;
 using Chat.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,7 +20,50 @@ var connectionString = builder.Configuration.GetConnectionString("ChatDb")
 
 builder.Services.AddDbContext<ChatDbContext>(opt => opt.UseNpgsql(connectionString));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Secret));
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/chat"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
+
 builder.Services.AddSingleton<IChatEventPublisher, RabbitMqEventPublisher>();
+builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();
+builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
+builder.Services.AddSingleton<IPasswordHasher<UserEntity>, PasswordHasher<UserEntity>>();
+builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddSignalR();
 
@@ -33,6 +83,8 @@ await EnsureDatabaseReadyAsync(app.Services, app.Logger);
 app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Health check
 app.MapGet("/health", () => Results.Ok(new
@@ -42,18 +94,81 @@ app.MapGet("/health", () => Results.Ok(new
     timestamp = DateTimeOffset.UtcNow
 }));
 
-// 1. POST /conversations - Tao phien ho tro moi (Waiting)
-app.MapPost("/conversations", async (CreateConversationRequest request, IChatService chatService, CancellationToken ct) =>
+// ===== Enterprise Auth & RBAC Endpoints =====
+
+app.MapPost("/auth/register", async (RegisterRequest request, IAuthService authService, CancellationToken ct) =>
 {
-    var result = await chatService.CreateConversationAsync(request, ct);
+    var result = await authService.RegisterAsync(request, ct);
+    return result.IsSuccess
+        ? Results.Created($"/auth/me", result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+app.MapPost("/auth/login", async (LoginRequest request, IAuthService authService, CancellationToken ct) =>
+{
+    var result = await authService.LoginAsync(request, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+app.MapGet("/auth/me", async (ClaimsPrincipal user, IAuthService authService, CancellationToken ct) =>
+{
+    var result = await authService.GetCurrentUserAsync(user, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+}).RequireAuthorization();
+
+app.MapGet("/auth/agents", async (IAuthService authService, CancellationToken ct) =>
+{
+    var agents = await authService.GetAgentsAsync(ct);
+    return Results.Ok(agents);
+});
+
+// ===== Company Overview Stats =====
+
+app.MapGet("/stats/overview", async (IChatService chatService, CancellationToken ct) =>
+{
+    var stats = await chatService.GetOverviewStatsAsync(ct);
+    return Results.Ok(stats);
+});
+
+// ===== Conversation Endpoints (De tai 16 + Enterprise Extensions) =====
+
+// 1. POST /conversations - Tao phien ho tro moi (Waiting)
+app.MapPost("/conversations", async (CreateConversationRequest request, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+{
+    var effectiveRequest = request;
+    if (user.Identity?.IsAuthenticated == true)
+    {
+        var customerId = string.IsNullOrWhiteSpace(request.CustomerId)
+            ? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? string.Empty
+            : request.CustomerId;
+        var customerName = string.IsNullOrWhiteSpace(request.CustomerName)
+            ? user.FindFirstValue(ClaimTypes.Name) ?? user.FindFirstValue(ClaimTypes.Email) ?? string.Empty
+            : request.CustomerName;
+
+        effectiveRequest = request with { CustomerId = customerId, CustomerName = customerName };
+    }
+
+    var result = await chatService.CreateConversationAsync(effectiveRequest, ct);
     return result.IsSuccess
         ? Results.Created($"/conversations/{result.Value!.Id}", result.Value)
         : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// 2. GET /conversations - Lay danh sach phien (?status=Waiting|Active|Closed)
-app.MapGet("/conversations", async (string? status, IChatService chatService, CancellationToken ct) =>
+// 2. GET /conversations - Lay danh sach phien (?status=Waiting|Active|Closed&mine=true)
+app.MapGet("/conversations", async (string? status, bool? mine, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
 {
+    if (mine == true && user.Identity?.IsAuthenticated == true && user.IsInRole(UserRoles.Customer))
+    {
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
+        var email = user.FindFirstValue(ClaimTypes.Email) ?? user.FindFirstValue("email");
+        var myList = await chatService.GetConversationsForCustomerAsync(status, userId, email, ct);
+        return Results.Ok(myList);
+    }
+
     var list = await chatService.GetConversationsAsync(status, ct);
     return Results.Ok(list);
 });
@@ -121,6 +236,15 @@ app.MapGet("/conversations/{id:guid}/events", async (Guid id, IChatService chatS
         : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
+// 10. POST /conversations/{id}/rate - Danh gia chat luong ho tro (CSAT 1..5) sau khi dong phien
+app.MapPost("/conversations/{id:guid}/rate", async (Guid id, RateConversationRequest request, IChatService chatService, CancellationToken ct) =>
+{
+    var result = await chatService.RateConversationAsync(id, request, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
 // SignalR Hub
 app.MapHub<ChatHub>("/hubs/chat");
 
@@ -136,7 +260,35 @@ static async Task EnsureDatabaseReadyAsync(IServiceProvider services, ILogger lo
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
             await db.Database.EnsureCreatedAsync();
-            logger.LogInformation("PostgreSQL schema is ready.");
+
+            if (db.Database.IsNpgsql())
+            {
+                await db.Database.ExecuteSqlRawAsync("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        "Id" uuid NOT NULL PRIMARY KEY,
+                        "Email" character varying(256) NOT NULL,
+                        "FullName" character varying(200) NOT NULL,
+                        "PasswordHash" character varying(512) NOT NULL,
+                        "Role" character varying(32) NOT NULL,
+                        "Department" character varying(100) NULL,
+                        "CreatedAt" timestamp with time zone NOT NULL,
+                        "LastLoginAt" timestamp with time zone NULL
+                    );
+                    CREATE UNIQUE INDEX IF NOT EXISTS "IX_users_Email" ON users ("Email");
+                    CREATE INDEX IF NOT EXISTS "IX_users_Role" ON users ("Role");
+
+                    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Category" character varying(100) NOT NULL DEFAULT 'General';
+                    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Priority" character varying(32) NOT NULL DEFAULT 'Normal';
+                    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Rating" integer NULL;
+                    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "RatingComment" character varying(1000) NULL;
+                    CREATE INDEX IF NOT EXISTS "IX_conversations_CustomerId" ON conversations ("CustomerId");
+                    """);
+            }
+
+            var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<UserEntity>>();
+            await DatabaseSeeder.SeedDefaultUsersAsync(db, passwordHasher, logger);
+
+            logger.LogInformation("PostgreSQL schema and seed accounts are ready.");
             return;
         }
         catch (Exception ex) when (attempt < maxAttempts)

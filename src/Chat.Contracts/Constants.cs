@@ -14,6 +14,30 @@ public static class SenderRoles
     public const string System = "System";
 }
 
+public static class UserRoles
+{
+    public const string Customer = "Customer";
+    public const string Agent = "Agent";
+    public const string Admin = "Admin";
+}
+
+public static class TicketPriorities
+{
+    public const string Low = "Low";
+    public const string Normal = "Normal";
+    public const string High = "High";
+    public const string Urgent = "Urgent";
+}
+
+public static class TicketCategories
+{
+    public const string General = "General";
+    public const string OrdersAndBilling = "Orders & Billing";
+    public const string TechnicalSupport = "Technical Support";
+    public const string Account = "Account";
+    public const string Other = "Other";
+}
+
 public static class MessagingTopology
 {
     public const string ExchangeName = "support.chat.events";

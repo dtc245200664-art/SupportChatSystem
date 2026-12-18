@@ -51,6 +51,10 @@ services:
       RabbitMQ__Port: 5672
       RabbitMQ__UserName: guest
       RabbitMQ__Password: guest
+      Jwt__Secret: SupportChatSystem-Enterprise-SuperSecret-SigningKey-2026!
+      Jwt__Issuer: SupportChatSystem
+      Jwt__Audience: SupportChatClients
+      Jwt__ExpiryMinutes: "480"
     ports:
       - "5050:8080"
     healthcheck:
