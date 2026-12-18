@@ -198,6 +198,44 @@ if (!myConvs.Any(c => c.Id == conv.Id))
     return 1;
 }
 
+// 9. Kiem tra Internal Agent Notes (POST/GET /conversations/{id}/notes)
+Console.WriteLine("\n[9] POST /conversations/{id}/notes - Them ghi chu noi bo cho Agent");
+var noteRes = await agentHttp.PostAsJsonAsync($"/conversations/{conv.Id}/notes",
+    new CreateConversationNoteRequest("Da kiem tra ma don #DH-2026 voi bo phan van chuyen."));
+if (noteRes.StatusCode != HttpStatusCode.Created)
+{
+    await PrintApiErrorAsync(noteRes);
+    return 1;
+}
+var createdNote = await noteRes.Content.ReadFromJsonAsync<ConversationNoteDto>(jsonOptions);
+Console.WriteLine($"    Created Note: {createdNote?.Id} by {createdNote?.AuthorName} ({createdNote?.AuthorRole})");
+
+// 10. Kiem tra Transcript Export (GET /conversations/{id}/export?format=txt)
+Console.WriteLine("\n[10] GET /conversations/{id}/export?format=txt - Xuat bien ban hoi thoai");
+var exportRes = await agentHttp.GetAsync($"/conversations/{conv.Id}/export?format=txt");
+if (exportRes.StatusCode != HttpStatusCode.OK)
+{
+    await PrintApiErrorAsync(exportRes);
+    return 1;
+}
+var transcriptText = await exportRes.Content.ReadAsStringAsync();
+Console.WriteLine($"    Exported transcript length: {transcriptText.Length} chars (Content-Type: {exportRes.Content.Headers.ContentType})");
+if (!transcriptText.Contains("DH-2026", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("    ERROR: Exported transcript missing expected conversation subject/content.");
+    return 1;
+}
+
+// 11. Kiem tra Search/Filter (GET /conversations?q=DH-2026)
+Console.WriteLine("\n[11] GET /conversations?q=DH-2026 - Tim kiem phien ho tro");
+var searchResults = await agentHttp.GetFromJsonAsync<List<ConversationDto>>("/conversations?q=DH-2026", jsonOptions) ?? [];
+Console.WriteLine($"    Search matches for 'DH-2026': {searchResults.Count}");
+if (!searchResults.Any(c => c.Id == conv.Id))
+{
+    Console.Error.WriteLine("    ERROR: Expected conversation in GET /conversations?q=DH-2026.");
+    return 1;
+}
+
 Console.WriteLine("\nAll E2E enterprise checks passed!");
 return 0;
 

@@ -21,6 +21,40 @@ public sealed record RateConversationRequest(
     int Rating,
     string? Comment = null);
 
+public sealed record CreateConversationNoteRequest(
+    string Content,
+    string? AuthorId = null,
+    string? AuthorName = null,
+    string? AuthorRole = null);
+
+public sealed record ConversationNoteDto(
+    Guid Id,
+    Guid ConversationId,
+    string AuthorId,
+    string AuthorName,
+    string AuthorRole,
+    string Content,
+    DateTimeOffset CreatedAt);
+
+public sealed record TransferConversationRequest(
+    string TargetAgentId,
+    string TargetAgentName,
+    string? TransferredBy = null);
+
+public sealed record ReopenConversationRequest(
+    string? ReopenedBy = null);
+
+public sealed record ConversationExportDto(
+    ConversationDto Conversation,
+    ConversationSummaryDto Summary,
+    IReadOnlyList<MessageDto> Messages);
+
+public sealed record CreateAgentRequest(
+    string Email,
+    string FullName,
+    string Password,
+    string? Department = null);
+
 public sealed record ConversationDto(
     Guid Id,
     string CustomerId,

@@ -49,6 +49,8 @@ public static class MessagingTopology
     public const string AgentJoinedRoutingKey = "conversation.agent.joined";
     public const string MessageSentRoutingKey = "conversation.message.sent";
     public const string ConversationClosedRoutingKey = "conversation.closed";
+    public const string ConversationTransferredRoutingKey = "conversation.transferred";
+    public const string ConversationReopenedRoutingKey = "conversation.reopened";
 }
 
 public static class ChatHubEvents

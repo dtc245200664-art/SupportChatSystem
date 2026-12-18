@@ -15,6 +15,8 @@ public interface IAuthService
     Task<ServiceResult<AuthResponse>> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<ServiceResult<UserDto>> GetCurrentUserAsync(ClaimsPrincipal principal, CancellationToken ct = default);
     Task<IReadOnlyList<AgentSummaryDto>> GetAgentsAsync(CancellationToken ct = default);
+    Task<ServiceResult<UserDto>> CreateAgentAsync(CreateAgentRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<UserDto>> GetAllUsersAsync(CancellationToken ct = default);
 }
 
 public sealed class AuthService(
@@ -25,6 +27,7 @@ public sealed class AuthService(
 {
     private const int MaxEmailLength = 256;
     private const int MaxNameLength = 200;
+    private const int MaxDepartmentLength = 100;
     private const int MinPasswordLength = 6;
 
     public async Task<ServiceResult<AuthResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
@@ -198,6 +201,93 @@ public sealed class AuthService(
                 ActiveConversationCount: activeCount,
                 LastLoginAt: agent.LastLoginAt);
         }).ToList();
+    }
+
+    public async Task<ServiceResult<UserDto>> CreateAgentAsync(CreateAgentRequest request, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email)
+            || string.IsNullOrWhiteSpace(request.FullName)
+            || string.IsNullOrWhiteSpace(request.Password))
+        {
+            return ServiceResult<UserDto>.Fail(
+                "INVALID_AGENT_REQUEST",
+                "Thieu email, ho ten hoac mat khau.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var fullName = request.FullName.Trim();
+        var department = string.IsNullOrWhiteSpace(request.Department) ? null : request.Department.Trim();
+
+        if (normalizedEmail.Length > MaxEmailLength || !IsValidEmail(normalizedEmail))
+        {
+            return ServiceResult<UserDto>.Fail(
+                "INVALID_EMAIL",
+                "Dia chi email khong hop le.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        if (fullName.Length > MaxNameLength)
+        {
+            return ServiceResult<UserDto>.Fail(
+                "INVALID_NAME",
+                $"Ho ten khong duoc vuot qua {MaxNameLength} ky tu.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        if (department?.Length > MaxDepartmentLength)
+        {
+            return ServiceResult<UserDto>.Fail(
+                "INVALID_DEPARTMENT",
+                $"Phong ban khong duoc vuot qua {MaxDepartmentLength} ky tu.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        if (request.Password.Length < MinPasswordLength)
+        {
+            return ServiceResult<UserDto>.Fail(
+                "WEAK_PASSWORD",
+                $"Mat khau phai co it nhat {MinPasswordLength} ky tu.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var emailExists = await db.Users.AsNoTracking()
+            .AnyAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+
+        if (emailExists)
+        {
+            return ServiceResult<UserDto>.Fail(
+                "EMAIL_EXISTS",
+                "Email nay da ton tai trong he thong.",
+                StatusCodes.Status409Conflict);
+        }
+
+        var entity = new UserEntity
+        {
+            Id = Guid.NewGuid(),
+            Email = normalizedEmail,
+            FullName = fullName,
+            Role = UserRoles.Agent,
+            Department = department,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        entity.PasswordHash = passwordHasher.HashPassword(entity, request.Password);
+
+        db.Users.Add(entity);
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation("Admin created new agent account {Email} ({UserId}).", entity.Email, entity.Id);
+        return ServiceResult<UserDto>.Ok(entity.ToDto(), StatusCodes.Status201Created);
+    }
+
+    public async Task<IReadOnlyList<UserDto>> GetAllUsersAsync(CancellationToken ct = default)
+    {
+        var users = await db.Users.AsNoTracking()
+            .OrderBy(u => u.Role)
+            .ThenByDescending(u => u.CreatedAt)
+            .ToListAsync(ct);
+
+        return users.Select(u => u.ToDto()).ToList();
     }
 
     private static bool IsValidEmail(string email)

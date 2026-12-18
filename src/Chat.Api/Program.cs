@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using Chat.Api.Auth;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -66,6 +68,31 @@ builder.Services.AddSingleton<IPasswordHasher<UserEntity>, PasswordHasher<UserEn
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddSignalR();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v2", new OpenApiInfo
+    {
+        Title = "SupportChatSystem API",
+        Version = "v2.0",
+        Description = "Distributed Customer Support Chat API (SignalR + RabbitMQ + PostgreSQL + JWT RBAC)"
+    });
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Enter JWT Bearer token."
+    });
+
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 
 builder.Services.AddCors(opt =>
 {
@@ -85,6 +112,13 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.UseSwagger();
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/swagger/v2/swagger.json", "SupportChatSystem API v2.0");
+    options.RoutePrefix = "swagger";
+});
 
 // Health check
 app.MapGet("/health", () => Results.Ok(new
@@ -126,6 +160,22 @@ app.MapGet("/auth/agents", async (IAuthService authService, CancellationToken ct
     return Results.Ok(agents);
 });
 
+// ===== Admin Agent & User Management =====
+
+app.MapPost("/admin/agents", async (CreateAgentRequest request, IAuthService authService, CancellationToken ct) =>
+{
+    var result = await authService.CreateAgentAsync(request, ct);
+    return result.IsSuccess
+        ? Results.Created($"/admin/users", result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+}).RequireAuthorization(policy => policy.RequireRole(UserRoles.Admin));
+
+app.MapGet("/admin/users", async (IAuthService authService, CancellationToken ct) =>
+{
+    var users = await authService.GetAllUsersAsync(ct);
+    return Results.Ok(users);
+}).RequireAuthorization(policy => policy.RequireRole(UserRoles.Admin));
+
 // ===== Company Overview Stats =====
 
 app.MapGet("/stats/overview", async (IChatService chatService, CancellationToken ct) =>
@@ -158,18 +208,49 @@ app.MapPost("/conversations", async (CreateConversationRequest request, ClaimsPr
         : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// 2. GET /conversations - Lay danh sach phien (?status=Waiting|Active|Closed&mine=true)
-app.MapGet("/conversations", async (string? status, bool? mine, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+// 2. GET /conversations - Lay danh sach phien (?status=&q=&category=&priority=&mine=true)
+app.MapGet("/conversations", async (
+    string? status,
+    string? q,
+    string? category,
+    string? priority,
+    bool? mine,
+    ClaimsPrincipal user,
+    IChatService chatService,
+    CancellationToken ct) =>
 {
-    if (mine == true && user.Identity?.IsAuthenticated == true && user.IsInRole(UserRoles.Customer))
+    string? customerId = null;
+    string? customerEmail = null;
+    string? agentId = null;
+    string? agentEmail = null;
+
+    if (mine == true && user.Identity?.IsAuthenticated == true)
     {
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
         var email = user.FindFirstValue(ClaimTypes.Email) ?? user.FindFirstValue("email");
-        var myList = await chatService.GetConversationsForCustomerAsync(status, userId, email, ct);
-        return Results.Ok(myList);
+        if (user.IsInRole(UserRoles.Customer))
+        {
+            customerId = userId;
+            customerEmail = email;
+        }
+        else if (user.IsInRole(UserRoles.Agent) || user.IsInRole(UserRoles.Admin))
+        {
+            agentId = userId;
+            agentEmail = email;
+        }
     }
 
-    var list = await chatService.GetConversationsAsync(status, ct);
+    var list = await chatService.SearchConversationsAsync(
+        status: status,
+        q: q,
+        category: category,
+        priority: priority,
+        customerId: customerId,
+        customerEmail: customerEmail,
+        agentId: agentId,
+        agentEmail: agentEmail,
+        ct: ct);
+
     return Results.Ok(list);
 });
 
@@ -245,6 +326,127 @@ app.MapPost("/conversations/{id:guid}/rate", async (Guid id, RateConversationReq
         : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
+// 11. GET /conversations/{id}/notes - Lay danh sach ghi chu noi bo (Agent/Admin)
+app.MapGet("/conversations/{id:guid}/notes", async (Guid id, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+{
+    if (user.Identity?.IsAuthenticated == true
+        && !user.IsInRole(UserRoles.Agent)
+        && !user.IsInRole(UserRoles.Admin))
+    {
+        return Results.Json(
+            new ApiError("FORBIDDEN", "Chi nhan vien tu van hoac quan tri vien moi co quyen xem ghi chu noi bo."),
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    var result = await chatService.GetNotesAsync(id, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+// 12. POST /conversations/{id}/notes - Them ghi chu noi bo (Agent/Admin)
+app.MapPost("/conversations/{id:guid}/notes", async (Guid id, CreateConversationNoteRequest request, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+{
+    var effectiveRequest = request;
+
+    if (user.Identity?.IsAuthenticated == true)
+    {
+        if (!user.IsInRole(UserRoles.Agent) && !user.IsInRole(UserRoles.Admin))
+        {
+            return Results.Json(
+                new ApiError("FORBIDDEN", "Chi nhan vien tu van hoac quan tri vien moi co quyen tao ghi chu noi bo."),
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        var authorId = string.IsNullOrWhiteSpace(request.AuthorId)
+            ? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.Email)
+            : request.AuthorId;
+        var authorName = string.IsNullOrWhiteSpace(request.AuthorName)
+            ? user.FindFirstValue(ClaimTypes.Name) ?? user.FindFirstValue(ClaimTypes.Email)
+            : request.AuthorName;
+        var authorRole = string.IsNullOrWhiteSpace(request.AuthorRole)
+            ? user.FindFirstValue(ClaimTypes.Role) ?? UserRoles.Agent
+            : request.AuthorRole;
+
+        effectiveRequest = request with
+        {
+            AuthorId = authorId,
+            AuthorName = authorName,
+            AuthorRole = authorRole
+        };
+    }
+    else if (string.Equals(request.AuthorRole?.Trim(), UserRoles.Customer, StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.Json(
+            new ApiError("FORBIDDEN", "Khach hang khong co quyen tao ghi chu noi bo."),
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    var result = await chatService.AddNoteAsync(id, effectiveRequest, ct);
+    return result.IsSuccess
+        ? Results.Created($"/conversations/{id}/notes", result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+// 13. POST /conversations/{id}/transfer - Chuyen tiep phien Active sang nhan vien khac
+app.MapPost("/conversations/{id:guid}/transfer", async (Guid id, TransferConversationRequest request, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+{
+    var effectiveRequest = request;
+    if (string.IsNullOrWhiteSpace(request.TransferredBy) && user.Identity?.IsAuthenticated == true)
+    {
+        var by = user.FindFirstValue(ClaimTypes.Email) ?? user.FindFirstValue(ClaimTypes.Name);
+        effectiveRequest = request with { TransferredBy = by };
+    }
+
+    var result = await chatService.TransferConversationAsync(id, effectiveRequest, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+// 14. POST /conversations/{id}/reopen - Mo lai phien da dong (Closed -> Active)
+app.MapPost("/conversations/{id:guid}/reopen", async (Guid id, ReopenConversationRequest? request, ClaimsPrincipal user, IChatService chatService, CancellationToken ct) =>
+{
+    var reopenedBy = request?.ReopenedBy;
+    if (string.IsNullOrWhiteSpace(reopenedBy) && user.Identity?.IsAuthenticated == true)
+    {
+        reopenedBy = user.FindFirstValue(ClaimTypes.Email) ?? user.FindFirstValue(ClaimTypes.Name);
+    }
+
+    var result = await chatService.ReopenConversationAsync(id, reopenedBy, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+// 15. GET /conversations/{id}/export?format=txt|json - Xuat bien ban hoi thoai
+app.MapGet("/conversations/{id:guid}/export", async (Guid id, string? format, IChatService chatService, CancellationToken ct) =>
+{
+    var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "txt" : format.Trim().ToLowerInvariant();
+    if (normalizedFormat is not ("txt" or "json"))
+    {
+        return Results.Json(
+            new ApiError("INVALID_FORMAT", "Chi ho tro dinh dang 'txt' hoac 'json'."),
+            statusCode: StatusCodes.Status400BadRequest);
+    }
+
+    var result = await chatService.GetExportDataAsync(id, ct);
+    if (!result.IsSuccess)
+    {
+        return Results.Json(result.Error, statusCode: result.StatusCode);
+    }
+
+    var export = result.Value!;
+    if (normalizedFormat == "json")
+    {
+        return Results.Ok(export);
+    }
+
+    var transcript = FormatTranscriptText(export);
+    var bytes = Encoding.UTF8.GetBytes(transcript);
+    return Results.File(bytes, "text/plain; charset=utf-8", $"conversation-{id:N}.txt");
+});
+
 // SignalR Hub
 app.MapHub<ChatHub>("/hubs/chat");
 
@@ -282,6 +484,17 @@ static async Task EnsureDatabaseReadyAsync(IServiceProvider services, ILogger lo
                     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Rating" integer NULL;
                     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "RatingComment" character varying(1000) NULL;
                     CREATE INDEX IF NOT EXISTS "IX_conversations_CustomerId" ON conversations ("CustomerId");
+
+                    CREATE TABLE IF NOT EXISTS conversation_notes (
+                        "Id" uuid NOT NULL PRIMARY KEY,
+                        "ConversationId" uuid NOT NULL REFERENCES conversations("Id") ON DELETE CASCADE,
+                        "AuthorId" character varying(100) NOT NULL,
+                        "AuthorName" character varying(200) NOT NULL,
+                        "AuthorRole" character varying(32) NOT NULL,
+                        "Content" character varying(2000) NOT NULL,
+                        "CreatedAt" timestamp with time zone NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS "IX_conversation_notes_ConversationId_CreatedAt" ON conversation_notes ("ConversationId", "CreatedAt");
                     """);
             }
 
@@ -297,4 +510,46 @@ static async Task EnsureDatabaseReadyAsync(IServiceProvider services, ILogger lo
             await Task.Delay(TimeSpan.FromSeconds(2));
         }
     }
+}
+
+static string FormatTranscriptText(ConversationExportDto export)
+{
+    var c = export.Conversation;
+    var s = export.Summary;
+    var sb = new StringBuilder();
+    sb.AppendLine("============================================================");
+    sb.AppendLine("SUPPORT CHAT SYSTEM - CONVERSATION TRANSCRIPT");
+    sb.AppendLine("============================================================");
+    sb.AppendLine($"Conversation ID : {c.Id}");
+    sb.AppendLine($"Subject         : {c.Subject ?? "(none)"}");
+    sb.AppendLine($"Status          : {c.Status}");
+    sb.AppendLine($"Category        : {c.Category}");
+    sb.AppendLine($"Priority        : {c.Priority}");
+    sb.AppendLine($"Customer        : {c.CustomerName} ({c.CustomerId})");
+    sb.AppendLine($"Agent           : {(string.IsNullOrWhiteSpace(c.AgentName) ? "(unassigned)" : $"{c.AgentName} ({c.AgentId})")}");
+    sb.AppendLine($"Created At      : {c.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}");
+    if (c.JoinedAt.HasValue)
+        sb.AppendLine($"Joined At       : {c.JoinedAt.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}");
+    if (c.ClosedAt.HasValue)
+        sb.AppendLine($"Closed At       : {c.ClosedAt.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)}");
+    if (c.Rating.HasValue)
+        sb.AppendLine($"CSAT Rating     : {c.Rating}/5{(string.IsNullOrWhiteSpace(c.RatingComment) ? string.Empty : $" - {c.RatingComment}")}");
+    sb.AppendLine($"Messages        : {s.TotalMessages} total ({s.CustomerMessages} customer, {s.AgentMessages} agent)");
+    sb.AppendLine("------------------------------------------------------------");
+
+    if (export.Messages.Count == 0)
+    {
+        sb.AppendLine("(No messages recorded)");
+    }
+    else
+    {
+        foreach (var msg in export.Messages)
+        {
+            var ts = msg.SentAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            sb.AppendLine($"[{ts} UTC] [{msg.SenderRole}] {msg.SenderName}: {msg.Content}");
+        }
+    }
+
+    sb.AppendLine("============================================================");
+    return sb.ToString();
 }

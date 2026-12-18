@@ -40,6 +40,7 @@ public sealed class ConversationEntity
 
     public List<MessageEntity> Messages { get; set; } = [];
     public List<ConversationEventLogEntity> EventLogs { get; set; } = [];
+    public List<ConversationNoteEntity> Notes { get; set; } = [];
 }
 
 public sealed class MessageEntity
@@ -65,6 +66,19 @@ public sealed class ConversationEventLogEntity
     public string PayloadJson { get; set; } = string.Empty;
     public DateTimeOffset OccurredAt { get; set; }
     public DateTimeOffset ProcessedAt { get; set; }
+
+    public ConversationEntity? Conversation { get; set; }
+}
+
+public sealed class ConversationNoteEntity
+{
+    public Guid Id { get; set; }
+    public Guid ConversationId { get; set; }
+    public string AuthorId { get; set; } = string.Empty;
+    public string AuthorName { get; set; } = string.Empty;
+    public string AuthorRole { get; set; } = UserRoles.Agent;
+    public string Content { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; }
 
     public ConversationEntity? Conversation { get; set; }
 }

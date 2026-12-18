@@ -9,6 +9,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<ConversationEntity> Conversations => Set<ConversationEntity>();
     public DbSet<MessageEntity> Messages => Set<MessageEntity>();
     public DbSet<ConversationEventLogEntity> ConversationEventLogs => Set<ConversationEventLogEntity>();
+    public DbSet<ConversationNoteEntity> ConversationNotes => Set<ConversationNoteEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -78,6 +79,24 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
 
             entity.HasOne(x => x.Conversation)
                 .WithMany(c => c.EventLogs)
+                .HasForeignKey(x => x.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ConversationNoteEntity>(entity =>
+        {
+            entity.ToTable("conversation_notes");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.AuthorId).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.AuthorName).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.AuthorRole).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Content).HasMaxLength(2000).IsRequired();
+
+            entity.HasIndex(x => new { x.ConversationId, x.CreatedAt });
+
+            entity.HasOne(x => x.Conversation)
+                .WithMany(c => c.Notes)
                 .HasForeignKey(x => x.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

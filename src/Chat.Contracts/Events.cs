@@ -33,3 +33,17 @@ public sealed record ConversationClosedEvent(
     Guid ConversationId,
     string? ClosedBy,
     DateTimeOffset ClosedAt);
+
+public sealed record ConversationTransferredEvent(
+    Guid ConversationId,
+    string? FromAgentId,
+    string? FromAgentName,
+    string TargetAgentId,
+    string TargetAgentName,
+    string? TransferredBy,
+    DateTimeOffset TransferredAt);
+
+public sealed record ConversationReopenedEvent(
+    Guid ConversationId,
+    string? ReopenedBy,
+    DateTimeOffset ReopenedAt);

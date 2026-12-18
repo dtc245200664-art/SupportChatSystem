@@ -263,6 +263,31 @@ public sealed class HistoryConsumerWorker(
                 break;
             }
 
+            case nameof(ConversationTransferredEvent):
+            {
+                var payload = JsonSerializer.Deserialize<ConversationTransferredEvent>(envelope.PayloadJson);
+                if (payload is not null)
+                {
+                    conversation.AgentId = payload.TargetAgentId;
+                    conversation.AgentName = payload.TargetAgentName;
+                }
+                break;
+            }
+
+            case nameof(ConversationReopenedEvent):
+            {
+                var payload = JsonSerializer.Deserialize<ConversationReopenedEvent>(envelope.PayloadJson);
+                if (payload is not null)
+                {
+                    if (conversation.Status == ConversationStatuses.Closed)
+                    {
+                        conversation.Status = ConversationStatuses.Active;
+                        conversation.ClosedAt = null;
+                    }
+                }
+                break;
+            }
+
             case nameof(ConversationCreatedEvent):
                 break;
 
@@ -306,6 +331,16 @@ public sealed class HistoryConsumerWorker(
                         ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Priority" character varying(32) NOT NULL DEFAULT 'Normal';
                         ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "Rating" integer NULL;
                         ALTER TABLE conversations ADD COLUMN IF NOT EXISTS "RatingComment" character varying(1000) NULL;
+                        CREATE TABLE IF NOT EXISTS conversation_notes (
+                            "Id" uuid NOT NULL PRIMARY KEY,
+                            "ConversationId" uuid NOT NULL REFERENCES conversations("Id") ON DELETE CASCADE,
+                            "AuthorId" character varying(100) NOT NULL,
+                            "AuthorName" character varying(200) NOT NULL,
+                            "AuthorRole" character varying(32) NOT NULL,
+                            "Content" character varying(2000) NOT NULL,
+                            "CreatedAt" timestamp with time zone NOT NULL
+                        );
+                        CREATE INDEX IF NOT EXISTS "IX_conversation_notes_ConversationId_CreatedAt" ON conversation_notes ("ConversationId", "CreatedAt");
                         """, ct);
                 }
                 logger.LogInformation("HistoryWorker verified PostgreSQL schema.");

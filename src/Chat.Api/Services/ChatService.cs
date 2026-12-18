@@ -22,11 +22,26 @@ public interface IChatService
     Task<ServiceResult<ConversationDto>> CreateConversationAsync(CreateConversationRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<ConversationDto>> GetConversationsAsync(string? status, CancellationToken ct = default);
     Task<IReadOnlyList<ConversationDto>> GetConversationsForCustomerAsync(string? status, string? customerId, string? customerEmail, CancellationToken ct = default);
+    Task<IReadOnlyList<ConversationDto>> SearchConversationsAsync(
+        string? status = null,
+        string? q = null,
+        string? category = null,
+        string? priority = null,
+        string? customerId = null,
+        string? customerEmail = null,
+        string? agentId = null,
+        string? agentEmail = null,
+        CancellationToken ct = default);
     Task<ConversationDto?> GetConversationByIdAsync(Guid id, CancellationToken ct = default);
     Task<ServiceResult<IReadOnlyList<MessageDto>>> GetMessagesAsync(Guid conversationId, CancellationToken ct = default);
     Task<ConversationSummaryDto?> GetSummaryAsync(Guid conversationId, CancellationToken ct = default);
     Task<ServiceResult<IReadOnlyList<ConversationEventLogDto>>> GetEventLogsAsync(Guid conversationId, CancellationToken ct = default);
+    Task<ServiceResult<IReadOnlyList<ConversationNoteDto>>> GetNotesAsync(Guid conversationId, CancellationToken ct = default);
+    Task<ServiceResult<ConversationNoteDto>> AddNoteAsync(Guid conversationId, CreateConversationNoteRequest request, CancellationToken ct = default);
     Task<ServiceResult<ConversationDto>> JoinConversationAsync(Guid conversationId, JoinConversationRequest request, CancellationToken ct = default);
+    Task<ServiceResult<ConversationDto>> TransferConversationAsync(Guid conversationId, TransferConversationRequest request, CancellationToken ct = default);
+    Task<ServiceResult<ConversationDto>> ReopenConversationAsync(Guid conversationId, string? reopenedBy = null, CancellationToken ct = default);
+    Task<ServiceResult<ConversationExportDto>> GetExportDataAsync(Guid conversationId, CancellationToken ct = default);
     Task<ServiceResult<MessageDto>> SendMessageAsync(Guid conversationId, SendMessageRequest request, CancellationToken ct = default);
     Task<ServiceResult<ConversationDto>> CloseConversationAsync(Guid conversationId, string? closedBy = null, CancellationToken ct = default);
     Task<ServiceResult<ConversationDto>> RateConversationAsync(Guid conversationId, RateConversationRequest request, CancellationToken ct = default);
@@ -46,6 +61,7 @@ public sealed class ChatService(
     private const int MaxCategoryLength = 100;
     private const int MaxPriorityLength = 32;
     private const int MaxContentLength = 4000;
+    private const int MaxNoteContentLength = 2000;
     private const int MaxRatingCommentLength = 1000;
 
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ConversationStateLocks = new();
@@ -164,6 +180,87 @@ public sealed class ChatService(
         return items.Select(c => c.ToDto()).ToList();
     }
 
+    public async Task<IReadOnlyList<ConversationDto>> SearchConversationsAsync(
+        string? status = null,
+        string? q = null,
+        string? category = null,
+        string? priority = null,
+        string? customerId = null,
+        string? customerEmail = null,
+        string? agentId = null,
+        string? agentEmail = null,
+        CancellationToken ct = default)
+    {
+        IQueryable<ConversationEntity> query = db.Conversations.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var normalizedStatus = status.Trim().ToLowerInvariant();
+            query = query.Where(c => c.Status.ToLower() == normalizedStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            var normalizedCategory = category.Trim().ToLowerInvariant();
+            query = query.Where(c => c.Category.ToLower() == normalizedCategory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(priority))
+        {
+            var normalizedPriority = priority.Trim().ToLowerInvariant();
+            query = query.Where(c => c.Priority.ToLower() == normalizedPriority);
+        }
+
+        var custIdNorm = customerId?.Trim().ToLowerInvariant();
+        var custEmailNorm = customerEmail?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(custIdNorm) && !string.IsNullOrEmpty(custEmailNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == custIdNorm || c.CustomerId.ToLower() == custEmailNorm);
+        }
+        else if (!string.IsNullOrEmpty(custIdNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == custIdNorm);
+        }
+        else if (!string.IsNullOrEmpty(custEmailNorm))
+        {
+            query = query.Where(c => c.CustomerId.ToLower() == custEmailNorm);
+        }
+
+        var agIdNorm = agentId?.Trim().ToLowerInvariant();
+        var agEmailNorm = agentEmail?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(agIdNorm) && !string.IsNullOrEmpty(agEmailNorm))
+        {
+            query = query.Where(c => c.AgentId != null && (c.AgentId.ToLower() == agIdNorm || c.AgentId.ToLower() == agEmailNorm));
+        }
+        else if (!string.IsNullOrEmpty(agIdNorm))
+        {
+            query = query.Where(c => c.AgentId != null && c.AgentId.ToLower() == agIdNorm);
+        }
+        else if (!string.IsNullOrEmpty(agEmailNorm))
+        {
+            query = query.Where(c => c.AgentId != null && c.AgentId.ToLower() == agEmailNorm);
+        }
+
+        var items = await query
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var search = q.Trim();
+            items = items.Where(c =>
+                    c.CustomerName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || c.CustomerId.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || (c.Subject is not null && c.Subject.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    || (c.AgentName is not null && c.AgentName.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    || c.Id.ToString().StartsWith(search, StringComparison.OrdinalIgnoreCase)
+                    || c.Id.ToString("N").StartsWith(search, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        return items.Select(c => c.ToDto()).ToList();
+    }
+
     public async Task<ConversationDto?> GetConversationByIdAsync(Guid id, CancellationToken ct = default)
     {
         var entity = await db.Conversations.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -214,6 +311,263 @@ public sealed class ChatService(
             .ToListAsync(ct);
 
         return ServiceResult<IReadOnlyList<ConversationEventLogDto>>.Ok(logs.Select(e => e.ToDto()).ToList());
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<ConversationNoteDto>>> GetNotesAsync(
+        Guid conversationId,
+        CancellationToken ct = default)
+    {
+        var exists = await db.Conversations.AsNoTracking().AnyAsync(c => c.Id == conversationId, ct);
+        if (!exists)
+        {
+            return ServiceResult<IReadOnlyList<ConversationNoteDto>>.Fail(
+                "CONVERSATION_NOT_FOUND",
+                "Khong tim thay phien ho tro.",
+                StatusCodes.Status404NotFound);
+        }
+
+        var notes = await db.ConversationNotes.AsNoTracking()
+            .Where(n => n.ConversationId == conversationId)
+            .OrderBy(n => n.CreatedAt)
+            .ToListAsync(ct);
+
+        return ServiceResult<IReadOnlyList<ConversationNoteDto>>.Ok(notes.Select(n => n.ToDto()).ToList());
+    }
+
+    public async Task<ServiceResult<ConversationNoteDto>> AddNoteAsync(
+        Guid conversationId,
+        CreateConversationNoteRequest request,
+        CancellationToken ct = default)
+    {
+        var exists = await db.Conversations.AsNoTracking().AnyAsync(c => c.Id == conversationId, ct);
+        if (!exists)
+        {
+            return ServiceResult<ConversationNoteDto>.Fail(
+                "CONVERSATION_NOT_FOUND",
+                "Khong tim thay phien ho tro.",
+                StatusCodes.Status404NotFound);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Content))
+        {
+            return ServiceResult<ConversationNoteDto>.Fail(
+                "INVALID_NOTE",
+                "Noi dung ghi chu khong duoc de trong.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var content = request.Content.Trim();
+        if (content.Length > MaxNoteContentLength)
+        {
+            return ServiceResult<ConversationNoteDto>.Fail(
+                "INVALID_NOTE",
+                $"Noi dung ghi chu khong duoc vuot qua {MaxNoteContentLength} ky tu.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var authorId = string.IsNullOrWhiteSpace(request.AuthorId) ? "agent" : request.AuthorId.Trim();
+        var authorName = string.IsNullOrWhiteSpace(request.AuthorName) ? authorId : request.AuthorName.Trim();
+        var authorRole = string.IsNullOrWhiteSpace(request.AuthorRole) ? UserRoles.Agent : request.AuthorRole.Trim();
+
+        if (authorId.Length > MaxIdLength || authorName.Length > MaxNameLength || authorRole.Length > 32)
+        {
+            return ServiceResult<ConversationNoteDto>.Fail(
+                "INVALID_NOTE",
+                $"Thong tin tac gia vuot qua do dai cho phep (AuthorId <= {MaxIdLength}, AuthorName <= {MaxNameLength}).",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var entity = new ConversationNoteEntity
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId,
+            AuthorId = authorId,
+            AuthorName = authorName,
+            AuthorRole = authorRole,
+            Content = content,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        db.ConversationNotes.Add(entity);
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation("Added internal note {NoteId} on conversation {ConversationId} by {AuthorName}.",
+            entity.Id, conversationId, entity.AuthorName);
+
+        return ServiceResult<ConversationNoteDto>.Ok(entity.ToDto(), StatusCodes.Status201Created);
+    }
+
+    public async Task<ServiceResult<ConversationDto>> TransferConversationAsync(
+        Guid conversationId,
+        TransferConversationRequest request,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.TargetAgentId) || string.IsNullOrWhiteSpace(request.TargetAgentName))
+        {
+            return ServiceResult<ConversationDto>.Fail(
+                "INVALID_AGENT",
+                "Thieu thong tin nhan vien duoc chuyen tiep.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var targetAgentId = request.TargetAgentId.Trim();
+        var targetAgentName = request.TargetAgentName.Trim();
+        var transferredBy = string.IsNullOrWhiteSpace(request.TransferredBy) ? null : request.TransferredBy.Trim();
+
+        if (targetAgentId.Length > MaxIdLength || targetAgentName.Length > MaxNameLength)
+        {
+            return ServiceResult<ConversationDto>.Fail(
+                "INVALID_AGENT",
+                $"Vuot qua do dai cho phep (TargetAgentId <= {MaxIdLength}, TargetAgentName <= {MaxNameLength}).",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var stateLock = ConversationStateLocks.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
+        await stateLock.WaitAsync(ct);
+        ConversationDto dto;
+        string? fromAgentId;
+        string? fromAgentName;
+        DateTimeOffset transferredAt;
+        try
+        {
+            var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+            if (entity is null)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_FOUND",
+                    "Khong tim thay phien ho tro.",
+                    StatusCodes.Status404NotFound);
+            }
+
+            if (entity.Status != ConversationStatuses.Active)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "INVALID_STATE",
+                    "Chi co the chuyen tiep phien dang o trang thai Active.",
+                    StatusCodes.Status400BadRequest);
+            }
+
+            fromAgentId = entity.AgentId;
+            fromAgentName = entity.AgentName;
+            transferredAt = DateTimeOffset.UtcNow;
+
+            entity.AgentId = targetAgentId;
+            entity.AgentName = targetAgentName;
+
+            await db.SaveChangesAsync(ct);
+            dto = entity.ToDto();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await publisher.PublishAsync(
+            MessagingTopology.ConversationTransferredRoutingKey,
+            nameof(ConversationTransferredEvent),
+            dto.Id,
+            new ConversationTransferredEvent(
+                dto.Id,
+                fromAgentId,
+                fromAgentName,
+                targetAgentId,
+                targetAgentName,
+                transferredBy,
+                transferredAt),
+            ct);
+
+        await hubContext.Clients.Group(ChatHub.GroupName(dto.Id))
+            .SendAsync(ChatHubEvents.AgentJoined, dto, ct);
+
+        await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);
+
+        logger.LogInformation("Transferred conversation {ConversationId} from {FromAgent} to {TargetAgent}.",
+            dto.Id, fromAgentName ?? "unassigned", targetAgentName);
+
+        return ServiceResult<ConversationDto>.Ok(dto);
+    }
+
+    public async Task<ServiceResult<ConversationDto>> ReopenConversationAsync(
+        Guid conversationId,
+        string? reopenedBy = null,
+        CancellationToken ct = default)
+    {
+        var stateLock = ConversationStateLocks.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
+        await stateLock.WaitAsync(ct);
+        ConversationDto dto;
+        DateTimeOffset reopenedAt;
+        try
+        {
+            var entity = await db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+            if (entity is null)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "CONVERSATION_NOT_FOUND",
+                    "Khong tim thay phien ho tro.",
+                    StatusCodes.Status404NotFound);
+            }
+
+            if (entity.Status != ConversationStatuses.Closed)
+            {
+                return ServiceResult<ConversationDto>.Fail(
+                    "INVALID_STATE",
+                    "Chi co the mo lai phien dang o trang thai Closed.",
+                    StatusCodes.Status400BadRequest);
+            }
+
+            reopenedAt = DateTimeOffset.UtcNow;
+            entity.Status = ConversationStatuses.Active;
+            entity.ClosedAt = null;
+
+            await db.SaveChangesAsync(ct);
+            dto = entity.ToDto();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await publisher.PublishAsync(
+            MessagingTopology.ConversationReopenedRoutingKey,
+            nameof(ConversationReopenedEvent),
+            dto.Id,
+            new ConversationReopenedEvent(dto.Id, string.IsNullOrWhiteSpace(reopenedBy) ? null : reopenedBy.Trim(), reopenedAt),
+            ct);
+
+        await hubContext.Clients.All.SendAsync(ChatHubEvents.ConversationUpdated, dto, ct);
+
+        logger.LogInformation("Reopened conversation {ConversationId} by {ReopenedBy}.",
+            dto.Id, reopenedBy ?? "unknown");
+
+        return ServiceResult<ConversationDto>.Ok(dto);
+    }
+
+    public async Task<ServiceResult<ConversationExportDto>> GetExportDataAsync(
+        Guid conversationId,
+        CancellationToken ct = default)
+    {
+        var entity = await db.Conversations.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+
+        if (entity is null)
+        {
+            return ServiceResult<ConversationExportDto>.Fail(
+                "CONVERSATION_NOT_FOUND",
+                "Khong tim thay phien ho tro.",
+                StatusCodes.Status404NotFound);
+        }
+
+        var messages = await db.Messages.AsNoTracking()
+            .Where(m => m.ConversationId == conversationId)
+            .OrderBy(m => m.SentAt)
+            .ToListAsync(ct);
+
+        var export = new ConversationExportDto(
+            Conversation: entity.ToDto(),
+            Summary: entity.ToSummaryDto(),
+            Messages: messages.Select(m => m.ToDto()).ToList());
+
+        return ServiceResult<ConversationExportDto>.Ok(export);
     }
 
     public async Task<ServiceResult<ConversationDto>> JoinConversationAsync(

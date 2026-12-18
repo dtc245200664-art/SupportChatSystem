@@ -53,6 +53,15 @@ public static class ChatEntityMappings
         OccurredAt: entity.OccurredAt,
         ProcessedAt: entity.ProcessedAt);
 
+    public static ConversationNoteDto ToDto(this ConversationNoteEntity entity) => new(
+        Id: entity.Id,
+        ConversationId: entity.ConversationId,
+        AuthorId: entity.AuthorId,
+        AuthorName: entity.AuthorName,
+        AuthorRole: entity.AuthorRole,
+        Content: entity.Content,
+        CreatedAt: entity.CreatedAt);
+
     public static ConversationSummaryDto ToSummaryDto(this ConversationEntity entity)
     {
         double? firstResponseSeconds = entity.FirstAgentReplyAt.HasValue
