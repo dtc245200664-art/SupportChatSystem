@@ -1,340 +1,352 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en" data-theme="light" data-accent="indigo">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SupportChatSystem — Realtime Console</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <style>
-    :root {
-      --bg: #0d1117;
-      --panel: #161b22;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #38bdf8;
-      --purple: #818cf8;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      padding: 20px;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 20px;
-    }
-    header h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; }
-    header span { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
-    .grid {
-      display: grid;
-      grid-template-columns: 300px 1fr 1fr;
-      gap: 16px;
-      align-items: start;
-    }
-    @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--muted);
-    }
-    .badge {
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-family: ui-monospace, monospace;
-      font-weight: 600;
-    }
-    .badge.Waiting { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
-    .badge.Active { background: rgba(34, 197, 94, 0.15); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.35); }
-    .badge.Closed { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); }
-    input, button {
-      font-family: inherit;
-      font-size: 13px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      padding: 8px 10px;
-      background: var(--bg);
-      color: var(--text);
-    }
-    input:focus { outline: none; border-color: var(--accent); }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      background: #21262d;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover { background: #30363d; }
-    button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
-    button.primary:hover { background: #388bfd; }
-    button.danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
-    button.danger:hover { background: rgba(239, 68, 68, 0.25); }
-    .row { display: flex; gap: 8px; }
-    .row > input { flex: 1; min-width: 0; }
-    .conv-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; }
-    .conv-item {
-      padding: 10px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--bg);
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .conv-item.selected { border-color: var(--accent); }
-    .conv-item .top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
-    .conv-item .meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
-    .messages {
-      height: 360px;
-      overflow-y: auto;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .msg {
-      max-width: 82%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      font-size: 13px;
-      line-height: 1.4;
-    }
-    .msg.Customer { align-self: flex-start; background: #1f2937; border: 1px solid #374151; }
-    .msg.Agent { align-self: flex-end; background: #172554; border: 1px solid #1d4ed8; }
-    .msg.System { align-self: center; background: transparent; color: var(--muted); font-size: 11px; font-family: ui-monospace, monospace; }
-    .msg .sender { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-family: ui-monospace, monospace; }
-    .status-line { font-size: 12px; font-family: ui-monospace, monospace; color: var(--muted); }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem("scs-theme");
+        var savedAccent = localStorage.getItem("scs-accent");
+        if (savedTheme === "dark" || savedTheme === "light") {
+          document.documentElement.setAttribute("data-theme", savedTheme);
+        }
+        if (["indigo", "cyan", "emerald", "rose", "amber"].indexOf(savedAccent) !== -1) {
+          document.documentElement.setAttribute("data-accent", savedAccent);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/app.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" defer></script>
+  <script src="/js/app.js" defer></script>
 </head>
 <body>
-  <header>
-    <h1>SupportChatSystem</h1>
-    <span>SignalR Hub (/hubs/chat) &bull; RabbitMQ &bull; History Worker &bull; PostgreSQL</span>
-  </header>
-
-  <div class="grid">
-    <!-- Conversations Sidebar -->
-    <section class="card">
-      <div class="card-header">
-        <span>Conversations</span>
-        <button onclick="loadConversations()">Refresh</button>
-      </div>
-      <div class="row">
-        <input id="custId" placeholder="Customer ID" value="CUS01" />
-        <input id="custName" placeholder="Customer Name" value="Nguyen Van A" />
-      </div>
-      <div class="row">
-        <input id="subject" placeholder="Subject" value="Ho tro don hang" />
-        <button class="primary" onclick="createConversation()">Create</button>
-      </div>
-      <div id="convList" class="conv-list"></div>
-    </section>
-
-    <!-- Customer Pane -->
-    <section class="card">
-      <div class="card-header">
-        <span>Customer Client</span>
-        <span id="custHubState" class="status-line">disconnected</span>
-      </div>
-      <div id="custMessages" class="messages"></div>
-      <div class="row">
-        <input id="custInput" placeholder="Tin nhan khach hang..." onkeydown="if(event.key==='Enter') sendAs('Customer')" />
-        <button class="primary" onclick="sendAs('Customer')">Send</button>
-      </div>
-    </section>
-
-    <!-- Agent Pane -->
-    <section class="card">
-      <div class="card-header">
-        <span>Agent Client</span>
-        <span id="agentHubState" class="status-line">disconnected</span>
-      </div>
-      <div class="row">
-        <input id="agentId" placeholder="Agent ID" value="AGT01" />
-        <input id="agentName" placeholder="Agent Name" value="Tu van vien Lan" />
-        <button onclick="agentJoin()">Join</button>
-        <button class="danger" onclick="closeConversation()">Close</button>
-      </div>
-      <div id="agentMessages" class="messages"></div>
-      <div class="row">
-        <input id="agentInput" placeholder="Tin nhan nhan vien..." onkeydown="if(event.key==='Enter') sendAs('Agent')" />
-        <button class="primary" onclick="sendAs('Agent')">Send</button>
-      </div>
-    </section>
+  <!-- Atmospheric Ambient Orbs -->
+  <div class="ambient-layer" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
   </div>
 
-  <script>
-    let selectedConvId = null;
-    let customerHub = null;
-    let agentHub = null;
-
-    async function initHubs() {
-      customerHub = new signalR.HubConnectionBuilder().withUrl("/hubs/chat").withAutomaticReconnect().build();
-      agentHub = new signalR.HubConnectionBuilder().withUrl("/hubs/chat").withAutomaticReconnect().build();
-
-      customerHub.on("ReceiveMessage", m => appendMessage("custMessages", m));
-      agentHub.on("ReceiveMessage", m => appendMessage("agentMessages", m));
-
-      customerHub.on("AgentJoined", c => {
-        appendSystem("custMessages", `Agent ${c.agentName} joined (${c.status})`);
-        loadConversations();
-      });
-      agentHub.on("AgentJoined", c => {
-        appendSystem("agentMessages", `Joined as ${c.agentName} (${c.status})`);
-        loadConversations();
-      });
-
-      customerHub.on("ConversationClosed", c => {
-        appendSystem("custMessages", `Conversation closed`);
-        loadConversations();
-      });
-      agentHub.on("ConversationClosed", c => {
-        appendSystem("agentMessages", `Conversation closed`);
-        loadConversations();
-      });
-
-      customerHub.on("ConversationUpdated", () => loadConversations());
-      customerHub.on("Error", err => alert(`[Customer Error] ${err.code}: ${err.message}`));
-      agentHub.on("Error", err => alert(`[Agent Error] ${err.code}: ${err.message}`));
-
-      await customerHub.start();
-      document.getElementById("custHubState").textContent = "connected";
-      await agentHub.start();
-      document.getElementById("agentHubState").textContent = "connected";
-    }
-
-    async function loadConversations() {
-      const res = await fetch("/conversations");
-      const list = await res.json();
-      const el = document.getElementById("convList");
-      el.innerHTML = "";
-      for (const c of list) {
-        const div = document.createElement("div");
-        div.className = "conv-item" + (c.id === selectedConvId ? " selected" : "");
-        div.onclick = () => selectConversation(c.id);
-        div.innerHTML = `
-          <div class="top">
-            <span>${escapeHtml(c.customerName)}</span>
-            <span class="badge ${c.status}">${c.status}</span>
+  <!-- Floating Glass Nav Capsule -->
+  <header class="nav-shell">
+    <nav class="nav-capsule" aria-label="Primary navigation">
+      <div class="nav-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name">SupportChatSystem</span>
+            <span class="brand-tag">DE TAI 16</span>
           </div>
-          <div class="meta">${c.id.slice(0, 8)} &bull; msgs: ${c.messageCount} ${c.agentName ? "&bull; " + escapeHtml(c.agentName) : ""}</div>
-        `;
-        el.appendChild(div);
-      }
-    }
+        </div>
 
-    async function createConversation() {
-      const res = await fetch("/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerId: document.getElementById("custId").value,
-          customerName: document.getElementById("custName").value,
-          subject: document.getElementById("subject").value
-        })
-      });
-      const conv = await res.json();
-      if (!res.ok) return alert(`${conv.code}: ${conv.message}`);
-      await loadConversations();
-      await selectConversation(conv.id);
-    }
+        <div class="nav-divider" aria-hidden="true"></div>
 
-    async function selectConversation(id) {
-      selectedConvId = id;
-      document.getElementById("custMessages").innerHTML = "";
-      document.getElementById("agentMessages").innerHTML = "";
+        <div class="hub-pill" id="globalHubPill" title="SignalR Hub /hubs/chat">
+          <span class="pulse-dot connecting" id="globalHubDot"></span>
+          <span class="hub-label" id="globalHubText">Connecting /hubs/chat</span>
+        </div>
+      </div>
 
-      await customerHub.invoke("JoinConversationGroup", id, document.getElementById("custId").value, document.getElementById("custName").value, "Customer");
-      await agentHub.invoke("JoinConversationGroup", id, document.getElementById("agentId").value, document.getElementById("agentName").value, "Agent");
+      <div class="nav-right">
+        <div class="accent-picker" role="group" aria-label="Accent color presets">
+          <button type="button" class="accent-dot" data-accent-choice="indigo" title="Indigo (#6366f1)" aria-label="Indigo accent"></button>
+          <button type="button" class="accent-dot" data-accent-choice="cyan" title="Cyan (#0ea5e9)" aria-label="Cyan accent"></button>
+          <button type="button" class="accent-dot" data-accent-choice="emerald" title="Emerald (#10b981)" aria-label="Emerald accent"></button>
+          <button type="button" class="accent-dot" data-accent-choice="rose" title="Rose (#f43f5e)" aria-label="Rose accent"></button>
+          <button type="button" class="accent-dot" data-accent-choice="amber" title="Amber (#f59e0b)" aria-label="Amber accent"></button>
+        </div>
 
-      const res = await fetch(`/conversations/${id}/messages`);
-      if (res.ok) {
-        const history = await res.json();
-        for (const m of history) {
-          appendMessage("custMessages", m);
-          appendMessage("agentMessages", m);
-        }
-      }
-      await loadConversations();
-    }
+        <button type="button" class="icon-pill" id="themeToggleBtn" title="Toggle light or dark mode" aria-label="Toggle theme">
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/>
+            <path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>
+            <path d="M2 12h2"/><path d="M20 12h2"/>
+            <path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
 
-    async function agentJoin() {
-      if (!selectedConvId) return alert("Chon phien truoc.");
-      await agentHub.invoke("AgentJoinConversation", selectedConvId, document.getElementById("agentId").value, document.getElementById("agentName").value);
-    }
+        <a class="nav-link-pill" href="http://localhost:15672" target="_blank" rel="noopener noreferrer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="3" rx="2"/>
+            <path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>
+          </svg>
+          <span>RabbitMQ</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 7h10v10"/><path d="M7 17 17 7"/>
+          </svg>
+        </a>
+      </div>
+    </nav>
+  </header>
 
-    async function sendAs(role) {
-      if (!selectedConvId) return alert("Chon phien truoc.");
-      const isCustomer = role === "Customer";
-      const input = document.getElementById(isCustomer ? "custInput" : "agentInput");
-      const content = input.value.trim();
-      if (!content) return;
+  <main class="workspace">
+    <!-- Top 3-Column Console Grid -->
+    <div class="console-grid">
+      <!-- Column 1: Queue & Conversations -->
+      <section class="glass-card card-queue">
+        <div class="card-accent-bar bar-queue"></div>
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-icon icon-queue" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/>
+                <line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>
+              </svg>
+            </span>
+            <div>
+              <h2>Queue &amp; Conversations</h2>
+              <span class="card-subtitle mono">GET /conversations</span>
+            </div>
+          </div>
+          <div class="card-header-actions">
+            <span class="count-chip mono" id="convCountChip">0</span>
+            <button type="button" class="btn-ghost btn-icon" id="refreshConvBtn" title="Refresh conversations" aria-label="Refresh conversations">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                <path d="M21 3v5h-5"/>
+              </svg>
+            </button>
+          </div>
+        </div>
 
-      const hub = isCustomer ? customerHub : agentHub;
-      const senderId = document.getElementById(isCustomer ? "custId" : "agentId").value;
-      const senderName = document.getElementById(isCustomer ? "custName" : "agentName").value;
+        <!-- Status Filter Pills -->
+        <div class="filter-bar" role="tablist" aria-label="Filter conversations by status">
+          <button type="button" class="filter-pill active" data-status="">All</button>
+          <button type="button" class="filter-pill" data-status="Waiting">Waiting</button>
+          <button type="button" class="filter-pill" data-status="Active">Active</button>
+          <button type="button" class="filter-pill" data-status="Closed">Closed</button>
+        </div>
 
-      await hub.invoke("SendMessage", selectedConvId, senderId, senderName, role, content);
-      input.value = "";
-    }
+        <!-- Create Conversation Form -->
+        <form class="create-form" id="createConvForm">
+          <div class="form-row-2">
+            <label class="field">
+              <span class="field-label">Customer ID</span>
+              <input id="custId" type="text" value="CUS01" placeholder="CUS01" required />
+            </label>
+            <label class="field">
+              <span class="field-label">Customer Name</span>
+              <input id="custName" type="text" value="Nguyen Van A" placeholder="Full name" required />
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">Subject</span>
+            <input id="subject" type="text" value="Ho tro don hang" placeholder="Issue summary" />
+          </label>
+          <div class="orbit-wrap">
+            <button type="submit" class="btn-primary btn-full" id="createConvBtn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5v14"/><path d="M5 12h14"/>
+              </svg>
+              <span>Create Conversation</span>
+            </button>
+          </div>
+        </form>
 
-    async function closeConversation() {
-      if (!selectedConvId) return alert("Chon phien truoc.");
-      await agentHub.invoke("CloseConversation", selectedConvId, document.getElementById("agentId").value);
-    }
+        <!-- Conversation List -->
+        <div class="conv-list" id="convList" aria-live="polite"></div>
+      </section>
 
-    function appendMessage(containerId, msg) {
-      const box = document.getElementById(containerId);
-      const div = document.createElement("div");
-      div.className = `msg ${msg.senderRole}`;
-      const time = new Date(msg.sentAt).toLocaleTimeString();
-      div.innerHTML = `<div class="sender">${escapeHtml(msg.senderName)} (${msg.senderRole}) &bull; ${time}</div>${escapeHtml(msg.content)}`;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
-    }
+      <!-- Column 2: Customer Client -->
+      <section class="glass-card card-customer">
+        <div class="card-accent-bar bar-customer"></div>
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-icon icon-customer" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+            </span>
+            <div>
+              <h2>Customer Client</h2>
+              <span class="card-subtitle mono" id="custGroupTag">group: none</span>
+            </div>
+          </div>
+          <span class="conn-badge disconnected mono" id="custHubState">disconnected</span>
+        </div>
 
-    function appendSystem(containerId, text) {
-      const box = document.getElementById(containerId);
-      const div = document.createElement("div");
-      div.className = "msg System";
-      div.textContent = `--- ${text} ---`;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
-    }
+        <div class="session-strip" id="custSessionStrip">
+          <span class="session-strip-text">Select or create a conversation to connect.</span>
+          <span class="status-pill hidden" id="custStatusPill"></span>
+        </div>
 
-    function escapeHtml(s) {
-      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    }
+        <div class="closed-banner hidden" id="custClosedBanner">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <span>Conversation is closed. Messaging is disabled for this session.</span>
+        </div>
 
-    initHubs().then(loadConversations);
-  </script>
+        <div class="messages-viewport" id="custMessages" aria-live="polite">
+          <div class="empty-messages">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span>No active session selected</span>
+          </div>
+        </div>
+
+        <form class="composer" id="custComposer">
+          <input id="custInput" type="text" placeholder="Type customer message..." autocomplete="off" disabled />
+          <button type="submit" class="btn-primary btn-send" id="custSendBtn" disabled>
+            <span>Send</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>
+            </svg>
+          </button>
+        </form>
+      </section>
+
+      <!-- Column 3: Agent Client -->
+      <section class="glass-card card-agent">
+        <div class="card-accent-bar bar-agent"></div>
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-icon icon-agent" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+              </svg>
+            </span>
+            <div>
+              <h2>Agent Client</h2>
+              <span class="card-subtitle mono" id="agentGroupTag">group: none</span>
+            </div>
+          </div>
+          <span class="conn-badge disconnected mono" id="agentHubState">disconnected</span>
+        </div>
+
+        <div class="agent-controls">
+          <input id="agentId" type="text" value="AGT01" placeholder="Agent ID" aria-label="Agent ID" />
+          <input id="agentName" type="text" value="Tu van vien Lan" placeholder="Agent Name" aria-label="Agent Name" />
+          <button type="button" class="btn-secondary" id="agentJoinBtn" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>
+            </svg>
+            <span>Join</span>
+          </button>
+          <button type="button" class="btn-danger" id="closeConvBtn" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>
+            </svg>
+            <span>Close</span>
+          </button>
+        </div>
+
+        <div class="closed-banner hidden" id="agentClosedBanner">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <span>Conversation closed. Summary and audit trail persisted via HistoryWorker.</span>
+        </div>
+
+        <div class="messages-viewport" id="agentMessages" aria-live="polite">
+          <div class="empty-messages">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span>No active session selected</span>
+          </div>
+        </div>
+
+        <form class="composer" id="agentComposer">
+          <input id="agentInput" type="text" placeholder="Type agent reply..." autocomplete="off" disabled />
+          <button type="submit" class="btn-primary btn-send" id="agentSendBtn" disabled>
+            <span>Send</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>
+            </svg>
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <!-- Bottom Telemetry Panel (v2router dark terminal card aesthetic) -->
+    <section class="telemetry-card">
+      <div class="card-accent-bar bar-telemetry"></div>
+      <div class="telemetry-header">
+        <div class="telemetry-title-wrap">
+          <span class="card-icon icon-telemetry" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>
+            </svg>
+          </span>
+          <div>
+            <h2>History Worker &amp; Event Telemetry</h2>
+            <div class="telemetry-routes mono">
+              <span class="route-chip">GET /conversations/<span id="telemetryIdLabel">{id}</span>/summary</span>
+              <span class="route-chip">GET /conversations/<span id="telemetryIdLabel2">{id}</span>/events</span>
+            </div>
+          </div>
+        </div>
+        <div class="telemetry-actions">
+          <span class="telemetry-sync mono" id="telemetrySyncLabel">idle</span>
+          <button type="button" class="btn-terminal" id="refreshTelemetryBtn" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+              <path d="M21 3v5h-5"/>
+            </svg>
+            <span>Sync Telemetry</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary KPI Strip -->
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <span class="kpi-label">TotalMessages</span>
+          <span class="kpi-value mono" id="kpiTotalMessages">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">CustomerMessages</span>
+          <span class="kpi-value mono" id="kpiCustomerMessages">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">AgentMessages</span>
+          <span class="kpi-value mono" id="kpiAgentMessages">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">FirstResponseSeconds</span>
+          <span class="kpi-value mono" id="kpiFirstResponse">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">DurationSeconds</span>
+          <span class="kpi-value mono" id="kpiDuration">--</span>
+        </div>
+      </div>
+
+      <!-- RabbitMQ HistoryWorker Audit Stream -->
+      <div class="audit-stream-wrap">
+        <div class="audit-stream-head mono">
+          <span>RABBITMQ -> HISTORY WORKER AUDIT STREAM (PostgreSQL)</span>
+          <span id="eventCountLabel">0 events</span>
+        </div>
+        <div class="audit-stream" id="auditStream">
+          <div class="audit-empty mono">Select a conversation to inspect asynchronous RabbitMQ events persisted by HistoryWorker.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack" aria-live="assertive" aria-atomic="true"></div>
 </body>
 </html>
