@@ -115,3 +115,5 @@ dotnet run --project src/Chat.Client -- http://localhost:5050
 ```bash
 dotnet test SupportChatSystem.slnx -c Release
 ```
+
+<!-- .NET 10 | SignalR | RabbitMQ | PostgreSQL | Docker -->
