@@ -2570,3 +2570,429 @@ html[data-fx="minimal"] .demo-pill:hover,
 html[data-fx="minimal"] .quick-chip:hover {
   transform: none;
 }
+
+/* ==========================================================================
+   Full-Edition v2.0 Controls: Search/Filter, Actions Bar, Notes, Add Agent
+   ========================================================================== */
+.btn-xs {
+  padding: 5px 9px;
+  font-size: 11px;
+  border-radius: 9px;
+  gap: 5px;
+}
+
+/* Sidebar Search & Category/Priority Filters */
+.sidebar-search-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-input-wrap .search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-input-wrap input {
+  width: 100%;
+  padding: 7px 28px 7px 30px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.search-input-wrap input:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search-clear-btn {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.search-clear-btn:hover {
+  color: var(--text);
+  background: var(--border-subtle);
+}
+
+.filter-select-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.filter-select-row select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-input);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease;
+}
+
+.filter-select-row select:focus {
+  outline: none;
+  border-color: var(--accent-border);
+}
+
+/* Conversation Actions Bar: Reopen, Export, Transfer */
+.agent-action-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+.export-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.btn-reopen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
+}
+
+html[data-theme="dark"] .btn-reopen {
+  color: #34d399;
+}
+
+.btn-reopen:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.55);
+  transform: translateY(-1px);
+}
+
+.btn-reopen:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.transfer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.transfer-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.transfer-bar select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.transfer-bar select:focus {
+  outline: none;
+  border-color: var(--accent-border);
+}
+
+/* Internal Team Notes Collapsible Drawer (Agent & Admin ONLY) */
+.notes-count-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+}
+
+html[data-theme="dark"] .notes-count-pill {
+  color: #fbbf24;
+}
+
+#toggleNotesBtn.active {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+}
+
+html[data-theme="dark"] #toggleNotesBtn.active {
+  color: #fbbf24;
+}
+
+.notes-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(var(--accent-rgb), 0.05));
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.notes-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notes-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.notes-drawer-title svg {
+  color: #d97706;
+}
+
+html[data-theme="dark"] .notes-drawer-title svg {
+  color: #fbbf24;
+}
+
+.notes-private-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+}
+
+html[data-theme="dark"] .notes-private-tag {
+  color: #fbbf24;
+}
+
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.notes-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 6px 2px;
+}
+
+.note-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-input);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.note-author-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-author {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.note-time {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.note-content {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.note-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-input);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.note-form input:focus {
+  outline: none;
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+/* Admin Add Agent Inline Glass Panel */
+.agents-strip-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.add-agent-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 10px 24px -14px rgba(var(--accent-rgb), 0.35);
+}
+
+.add-agent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.add-agent-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.add-agent-title svg {
+  color: var(--accent);
+}
+
+.add-agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.add-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.add-agent-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Audit stream event badges for transfer & reopen */
+.audit-event-type.ev-transferred {
+  color: #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.35);
+}
+
+.audit-event-type.ev-reopened {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+@media (max-width: 1024px) {
+  .add-agent-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .add-agent-grid {
+    grid-template-columns: 1fr;
+  }
+  .export-group {
+    margin-left: 0;
+  }
+}
+
+html[data-fx="minimal"] .btn-reopen:hover {
+  transform: none;
+}

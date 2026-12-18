@@ -17,7 +17,14 @@
     selectedConversation: null,
     selectionVersion: 0,
     statusFilter: "", // "" | "Waiting" | "Active" | "Closed" | "MyActive"
+    searchQuery: "",
+    categoryFilter: "",
+    priorityFilter: "",
+    searchDebounceTimer: null,
     conversations: [],
+    agents: [],
+    notesOpen: false,
+    notes: [],
 
     customerHub: null,
     agentHub: null,
@@ -49,6 +56,7 @@
     navUserName: document.getElementById("navUserName"),
     navUserRole: document.getElementById("navUserRole"),
     logoutBtn: document.getElementById("logoutBtn"),
+    navSwaggerLink: document.getElementById("navSwaggerLink"),
     navRabbitLink: document.getElementById("navRabbitLink"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     accentButtons: document.querySelectorAll("[data-accent-choice]"),
@@ -85,6 +93,18 @@
     ovAvgRating: document.getElementById("ovAvgRating"),
     ovOnlineAgentsLabel: document.getElementById("ovOnlineAgentsLabel"),
     agentsStrip: document.getElementById("agentsStrip"),
+    openAddAgentBtn: document.getElementById("openAddAgentBtn"),
+    addAgentPanel: document.getElementById("addAgentPanel"),
+    closeAddAgentBtn: document.getElementById("closeAddAgentBtn"),
+    addAgentError: document.getElementById("addAgentError"),
+    addAgentErrorText: document.getElementById("addAgentErrorText"),
+    addAgentForm: document.getElementById("addAgentForm"),
+    newAgentFullName: document.getElementById("newAgentFullName"),
+    newAgentEmail: document.getElementById("newAgentEmail"),
+    newAgentPassword: document.getElementById("newAgentPassword"),
+    newAgentDepartment: document.getElementById("newAgentDepartment"),
+    cancelAddAgentBtn: document.getElementById("cancelAddAgentBtn"),
+    addAgentSubmitBtn: document.getElementById("addAgentSubmitBtn"),
 
     // Console Grid & Queue
     consoleGrid: document.getElementById("consoleGrid"),
@@ -94,6 +114,10 @@
     convCountChip: document.getElementById("convCountChip"),
     refreshConvBtn: document.getElementById("refreshConvBtn"),
     filterBar: document.getElementById("filterBar"),
+    convSearchInput: document.getElementById("convSearchInput"),
+    convSearchClearBtn: document.getElementById("convSearchClearBtn"),
+    convCategoryFilter: document.getElementById("convCategoryFilter"),
+    convPriorityFilter: document.getElementById("convPriorityFilter"),
     createConvForm: document.getElementById("createConvForm"),
     sandboxCustIdentityRow: document.getElementById("sandboxCustIdentityRow"),
     custId: document.getElementById("custId"),
@@ -143,6 +167,8 @@
     agentPaneTitle: document.getElementById("agentPaneTitle"),
     agentHubState: document.getElementById("agentHubState"),
     agentGroupTag: document.getElementById("agentGroupTag"),
+    toggleNotesBtn: document.getElementById("toggleNotesBtn"),
+    notesCountBadge: document.getElementById("notesCountBadge"),
     toggleTelemetryBtn: document.getElementById("toggleTelemetryBtn"),
     agentMetaCustomer: document.getElementById("agentMetaCustomer"),
     agentMetaSubject: document.getElementById("agentMetaSubject"),
@@ -157,6 +183,18 @@
     agentName: document.getElementById("agentName"),
     agentJoinBtn: document.getElementById("agentJoinBtn"),
     closeConvBtn: document.getElementById("closeConvBtn"),
+    reopenConvBtn: document.getElementById("reopenConvBtn"),
+    exportTxtBtn: document.getElementById("exportTxtBtn"),
+    exportJsonBtn: document.getElementById("exportJsonBtn"),
+    transferControlsWrap: document.getElementById("transferControlsWrap"),
+    transferAgentSelect: document.getElementById("transferAgentSelect"),
+    transferConvBtn: document.getElementById("transferConvBtn"),
+    notesDrawer: document.getElementById("notesDrawer"),
+    closeNotesDrawerBtn: document.getElementById("closeNotesDrawerBtn"),
+    notesList: document.getElementById("notesList"),
+    noteForm: document.getElementById("noteForm"),
+    noteInput: document.getElementById("noteInput"),
+    noteSubmitBtn: document.getElementById("noteSubmitBtn"),
     agentClosedBanner: document.getElementById("agentClosedBanner"),
     agentMessages: document.getElementById("agentMessages"),
     agentTypingIndicator: document.getElementById("agentTypingIndicator"),
@@ -447,7 +485,10 @@
     el.navUserChip.classList.add("hidden");
     el.globalHubPill.classList.add("hidden");
     el.navAuthDivider.classList.add("hidden");
+    el.navSwaggerLink.classList.add("hidden");
     el.navRabbitLink.classList.add("hidden");
+    el.addAgentPanel.classList.add("hidden");
+    el.notesDrawer.classList.add("hidden");
   }
 
   async function handleLogout(notify = true) {
@@ -456,10 +497,22 @@
     state.selectedConvId = null;
     state.selectedConversation = null;
     state.conversations = [];
+    state.agents = [];
     state.statusFilter = "";
+    state.searchQuery = "";
+    state.categoryFilter = "";
+    state.priorityFilter = "";
     state.csatRating = 0;
     state.agentTelemetryOpen = false;
+    state.notesOpen = false;
+    state.notes = [];
     state.adminMode = "monitor";
+    el.convSearchInput.value = "";
+    el.convSearchClearBtn.classList.add("hidden");
+    el.convCategoryFilter.value = "";
+    el.convPriorityFilter.value = "";
+    el.toggleNotesBtn.classList.remove("active");
+    el.notesCountBadge.textContent = "0";
     hideAllTypingIndicators();
     showAuthGate();
     if (notify) {
@@ -491,7 +544,8 @@
     el.navUserRole.textContent = String(state.user.role || "CUSTOMER").toUpperCase();
     el.navUserRole.className = `role-badge role-${roleLower} mono`;
 
-    // RabbitMQ link only for Agent/Admin
+    // API Docs & RabbitMQ links only for Agent/Admin
+    el.navSwaggerLink.classList.toggle("hidden", isCustomerRole());
     el.navRabbitLink.classList.toggle("hidden", isCustomerRole());
 
     // Pre-fill sandbox identities with sensible defaults
@@ -505,8 +559,21 @@
     state.selectedConvId = null;
     state.selectedConversation = null;
     state.statusFilter = "";
+    state.searchQuery = "";
+    state.categoryFilter = "";
+    state.priorityFilter = "";
     state.adminMode = "monitor";
     state.agentTelemetryOpen = false;
+    state.notesOpen = false;
+    state.notes = [];
+    el.convSearchInput.value = "";
+    el.convSearchClearBtn.classList.add("hidden");
+    el.convCategoryFilter.value = "";
+    el.convPriorityFilter.value = "";
+    el.notesDrawer.classList.add("hidden");
+    el.toggleNotesBtn.classList.remove("active");
+    el.notesCountBadge.textContent = "0";
+    toggleAddAgentPanel(false);
 
     applyRoleLayout();
     buildFilterTabs();
@@ -517,6 +584,8 @@
 
     if (isAdminRole()) {
       await loadAdminOverview();
+    } else if (isAgentRole()) {
+      await loadAgentsDirectory();
     }
   }
 
@@ -651,10 +720,121 @@
 
       if (agentsRes.ok) {
         const agents = await agentsRes.json();
-        renderAgentsStrip(Array.isArray(agents) ? agents : []);
+        state.agents = Array.isArray(agents) ? agents : [];
+        renderAgentsStrip(state.agents);
+        populateTransferAgents();
       }
     } catch (err) {
       showToast("Overview Error", err.message, "error");
+    }
+  }
+
+  async function loadAgentsDirectory() {
+    if (isCustomerRole()) return;
+    try {
+      const res = await apiFetch("/auth/agents");
+      if (!res.ok) return;
+      const agents = await res.json();
+      state.agents = Array.isArray(agents) ? agents : [];
+      if (isAdminRole()) {
+        renderAgentsStrip(state.agents);
+      }
+      populateTransferAgents();
+    } catch (_) {}
+  }
+
+  function populateTransferAgents() {
+    const select = el.transferAgentSelect;
+    if (!select) return;
+    const prevValue = select.value;
+    select.innerHTML = `<option value="">Select target agent...</option>`;
+    const currentAgentId = state.selectedConversation && state.selectedConversation.agentId
+      ? String(state.selectedConversation.agentId).toLowerCase()
+      : "";
+
+    state.agents.forEach((a) => {
+      const val = a.email || a.id;
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.setAttribute("data-agent-name", a.fullName || val);
+      const isCurrent = currentAgentId && (String(a.email || "").toLowerCase() === currentAgentId || String(a.id || "").toLowerCase() === currentAgentId);
+      const dept = a.department ? ` — ${a.department}` : "";
+      opt.textContent = `${a.fullName}${dept}${isCurrent ? " (current)" : ""}`;
+      select.appendChild(opt);
+    });
+
+    if (prevValue && Array.from(select.options).some((o) => o.value === prevValue)) {
+      select.value = prevValue;
+    }
+    updateTransferButtonState();
+  }
+
+  function updateTransferButtonState() {
+    const conv = state.selectedConversation;
+    const isActive = Boolean(state.selectedConvId && conv && conv.status === "Active");
+    el.transferConvBtn.disabled = !isActive || !el.transferAgentSelect.value;
+  }
+
+  function showAddAgentError(msg) {
+    if (!msg) {
+      el.addAgentError.classList.add("hidden");
+      el.addAgentErrorText.textContent = "";
+      return;
+    }
+    el.addAgentErrorText.textContent = msg;
+    el.addAgentError.classList.remove("hidden");
+  }
+
+  function toggleAddAgentPanel(open) {
+    if (!isAdminRole()) {
+      el.addAgentPanel.classList.add("hidden");
+      return;
+    }
+    showAddAgentError("");
+    el.addAgentPanel.classList.toggle("hidden", !open);
+    if (open) {
+      el.newAgentFullName.focus();
+    }
+  }
+
+  async function handleAddAgent(event) {
+    event.preventDefault();
+    if (!isAdminRole()) return;
+    showAddAgentError("");
+
+    const fullName = el.newAgentFullName.value.trim();
+    const email = el.newAgentEmail.value.trim();
+    const password = el.newAgentPassword.value;
+    const department = el.newAgentDepartment.value.trim() || null;
+
+    if (!fullName || !email || password.length < 6) {
+      showAddAgentError("Full name, valid email, and password (>= 6 characters) are required.");
+      return;
+    }
+
+    el.addAgentSubmitBtn.disabled = true;
+    try {
+      const res = await apiFetch("/admin/agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, fullName, password, department })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.message || `Failed to create agent (HTTP ${res.status}).`;
+        showAddAgentError(msg);
+        showToast("Create Agent Failed", msg, "error");
+        return;
+      }
+      el.addAgentForm.reset();
+      toggleAddAgentPanel(false);
+      showToast("Agent Created", `${data.fullName} (${data.email}) added to Support Team.`, "success");
+      await loadAdminOverview();
+    } catch (err) {
+      showAddAgentError(err.message || "Network error while creating agent.");
+      showToast("Network Error", err.message, "error");
+    } finally {
+      el.addAgentSubmitBtn.disabled = false;
     }
   }
 
@@ -1034,6 +1214,15 @@
     } else if (state.statusFilter) {
       params.set("status", state.statusFilter);
     }
+    if (state.searchQuery) {
+      params.set("q", state.searchQuery);
+    }
+    if (state.categoryFilter) {
+      params.set("category", state.categoryFilter);
+    }
+    if (state.priorityFilter) {
+      params.set("priority", state.priorityFilter);
+    }
 
     const qs = params.toString();
     const url = qs ? `/conversations?${qs}` : "/conversations";
@@ -1214,6 +1403,9 @@
       if (isAdminRole() || (isAgentRole() && state.agentTelemetryOpen)) {
         await loadTelemetry();
       }
+      if (!isCustomerRole()) {
+        await loadConversationNotes(id);
+      }
     } catch (err) {
       if (version === state.selectionVersion) {
         showToast("Failed to Open Session", err.message, "error");
@@ -1287,6 +1479,197 @@
       scheduleTelemetryRefresh();
     } catch (err) {
       showToast("Close Failed", err.message, "error");
+    }
+  }
+
+  async function reopenConversation() {
+    if (!state.selectedConvId || isCustomerRole()) return;
+    const id = state.selectedConvId;
+    const agent = getActiveAgentIdentity();
+    el.reopenConvBtn.disabled = true;
+    try {
+      const res = await apiFetch(`/conversations/${id}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopenedBy: agent.id })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("Reopen Failed", data.message || `HTTP ${res.status}`, "error");
+        syncSelectedUi();
+        return;
+      }
+      state.selectedConversation = data;
+      appendSystem(el.agentMessages, `Ticket reopened by ${agent.name} (${data.status})`);
+      if (isSandboxMode()) {
+        appendSystem(el.custMessages, `Phiên hỗ trợ đã được mở lại (${data.status})`);
+      }
+      syncSelectedUi();
+      showToast("Ticket Reopened", `Ticket ${shortId(id)} is now Active.`, "success");
+      await loadConversations({ autoSelect: false });
+      scheduleTelemetryRefresh();
+    } catch (err) {
+      showToast("Reopen Error", err.message, "error");
+      syncSelectedUi();
+    }
+  }
+
+  async function transferConversation() {
+    if (!state.selectedConvId || isCustomerRole()) return;
+    const targetAgentId = el.transferAgentSelect.value;
+    if (!targetAgentId) return;
+    const selectedOpt = el.transferAgentSelect.options[el.transferAgentSelect.selectedIndex];
+    const targetAgentName = (selectedOpt && selectedOpt.getAttribute("data-agent-name")) || targetAgentId;
+    const agent = getActiveAgentIdentity();
+    const id = state.selectedConvId;
+
+    el.transferConvBtn.disabled = true;
+    try {
+      const res = await apiFetch(`/conversations/${id}/transfer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetAgentId,
+          targetAgentName,
+          transferredBy: agent.id
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("Transfer Failed", data.message || `HTTP ${res.status}`, "error");
+        updateTransferButtonState();
+        return;
+      }
+      state.selectedConversation = data;
+      syncSelectedUi();
+      showToast("Ticket Transferred", `Assigned to ${data.agentName || targetAgentName}.`, "success");
+      await loadConversations({ autoSelect: false });
+      scheduleTelemetryRefresh();
+    } catch (err) {
+      showToast("Transfer Error", err.message, "error");
+      updateTransferButtonState();
+    }
+  }
+
+  async function exportTranscript(format) {
+    if (!state.selectedConvId || isCustomerRole()) return;
+    const id = state.selectedConvId;
+    const btn = format === "json" ? el.exportJsonBtn : el.exportTxtBtn;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch(`/conversations/${id}/export?format=${encodeURIComponent(format)}`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showToast("Export Failed", errData.message || `HTTP ${res.status}`, "error");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `conversation-${String(id).replace(/-/g, "")}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Transcript Exported", `Downloaded ${a.download}`, "success");
+    } catch (err) {
+      showToast("Export Error", err.message, "error");
+    } finally {
+      syncSelectedUi();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Internal Team Notes (Agent & Admin ONLY — hidden from Customer)
+     ------------------------------------------------------------------------ */
+  async function loadConversationNotes(convId) {
+    if (isCustomerRole() || !convId) {
+      state.notes = [];
+      renderNotesList();
+      return;
+    }
+    try {
+      const res = await apiFetch(`/conversations/${convId}/notes`);
+      if (state.selectedConvId !== convId) return;
+      if (!res.ok) {
+        state.notes = [];
+        renderNotesList();
+        return;
+      }
+      const list = await res.json();
+      if (state.selectedConvId !== convId) return;
+      state.notes = Array.isArray(list) ? list : [];
+      renderNotesList();
+    } catch (_) {
+      if (state.selectedConvId === convId) {
+        state.notes = [];
+        renderNotesList();
+      }
+    }
+  }
+
+  function renderNotesList() {
+    el.notesCountBadge.textContent = String(state.notes.length);
+    el.notesList.innerHTML = "";
+
+    if (!state.selectedConvId) {
+      el.notesList.innerHTML = `<div class="notes-empty mono">Select a conversation to view or add internal notes.</div>`;
+      return;
+    }
+
+    if (state.notes.length === 0) {
+      el.notesList.innerHTML = `<div class="notes-empty mono">No internal notes yet. Notes are visible only to Agents and Admins.</div>`;
+      return;
+    }
+
+    state.notes.forEach((n) => {
+      const item = document.createElement("div");
+      item.className = "note-item";
+      const roleLower = String(n.authorRole || "Agent").toLowerCase();
+      const time = n.createdAt ? new Date(n.createdAt).toLocaleString() : "";
+      item.innerHTML = `
+        <div class="note-item-head">
+          <span class="note-author-group">
+            <span class="note-author">${escapeHtml(n.authorName || n.authorId || "Team")}</span>
+            <span class="role-badge role-${roleLower} mono">${escapeHtml(n.authorRole || "AGENT")}</span>
+          </span>
+          <span class="note-time mono">${escapeHtml(time)}</span>
+        </div>
+        <div class="note-content">${escapeHtml(n.content)}</div>
+      `;
+      el.notesList.appendChild(item);
+    });
+    el.notesList.scrollTop = el.notesList.scrollHeight;
+  }
+
+  async function submitConversationNote(event) {
+    event.preventDefault();
+    if (isCustomerRole() || !state.selectedConvId) return;
+    const content = el.noteInput.value.trim();
+    if (!content) return;
+
+    const id = state.selectedConvId;
+    el.noteSubmitBtn.disabled = true;
+    try {
+      const res = await apiFetch(`/conversations/${id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("Note Failed", data.message || `HTTP ${res.status}`, "error");
+        return;
+      }
+      el.noteInput.value = "";
+      state.notes.push(data);
+      renderNotesList();
+      showToast("Internal Note Added", "Saved to private team notes.", "success");
+    } catch (err) {
+      showToast("Note Error", err.message, "error");
+    } finally {
+      el.noteSubmitBtn.disabled = !state.selectedConvId;
     }
   }
 
@@ -1478,6 +1861,8 @@
     const t = String(type || "").toLowerCase();
     if (t.includes("created")) return "ev-created";
     if (t.includes("joined")) return "ev-joined";
+    if (t.includes("transferred")) return "ev-transferred";
+    if (t.includes("reopened")) return "ev-reopened";
     if (t.includes("closed")) return "ev-closed";
     return "ev-message";
   }
@@ -1578,6 +1963,7 @@
     }
 
     // Composers & Controls
+    const isActive = hasSelection && conv.status === "Active";
     const canSend = hasSelection && !isClosed;
     el.custInput.disabled = !canSend;
     el.custSendBtn.disabled = !canSend;
@@ -1586,6 +1972,24 @@
     el.agentJoinBtn.disabled = !hasSelection || !isWaiting;
     el.closeConvBtn.disabled = !canSend;
     el.quickChips.forEach((chip) => { chip.disabled = !canSend; });
+
+    // Full-Edition Agent/Admin Actions: Reopen, Export, Transfer, Notes
+    el.reopenConvBtn.classList.toggle("hidden", !isClosed);
+    el.reopenConvBtn.disabled = !isClosed;
+    el.exportTxtBtn.disabled = !hasSelection;
+    el.exportJsonBtn.disabled = !hasSelection;
+    el.transferControlsWrap.classList.toggle("hidden", !isActive);
+    if (isActive) {
+      populateTransferAgents();
+    } else {
+      el.transferConvBtn.disabled = true;
+    }
+    el.noteInput.disabled = !hasSelection || isCustomerRole();
+    el.noteSubmitBtn.disabled = !hasSelection || isCustomerRole();
+    if (!hasSelection) {
+      state.notes = [];
+      renderNotesList();
+    }
   }
 
   function clearMessages(container) {
@@ -1702,10 +2106,60 @@
     });
     el.logoutBtn.addEventListener("click", () => handleLogout(true));
 
-    // Admin Mode & Overview
+    // Admin Mode, Overview & Add Agent
     el.adminModeMonitor.addEventListener("click", () => setAdminMode("monitor"));
     el.adminModeSandbox.addEventListener("click", () => setAdminMode("sandbox"));
     el.refreshOverviewBtn.addEventListener("click", loadAdminOverview);
+    el.openAddAgentBtn.addEventListener("click", () => {
+      const isHidden = el.addAgentPanel.classList.contains("hidden");
+      toggleAddAgentPanel(isHidden);
+    });
+    el.closeAddAgentBtn.addEventListener("click", () => toggleAddAgentPanel(false));
+    el.cancelAddAgentBtn.addEventListener("click", () => toggleAddAgentPanel(false));
+    el.addAgentForm.addEventListener("submit", handleAddAgent);
+
+    // Sidebar Search & Category/Priority Filters
+    el.convSearchInput.addEventListener("input", () => {
+      const val = el.convSearchInput.value.trim();
+      el.convSearchClearBtn.classList.toggle("hidden", val.length === 0);
+      clearTimeout(state.searchDebounceTimer);
+      state.searchDebounceTimer = setTimeout(() => {
+        state.searchQuery = val;
+        loadConversations({ autoSelect: false });
+      }, 260);
+    });
+    el.convSearchClearBtn.addEventListener("click", () => {
+      el.convSearchInput.value = "";
+      el.convSearchClearBtn.classList.add("hidden");
+      state.searchQuery = "";
+      clearTimeout(state.searchDebounceTimer);
+      loadConversations({ autoSelect: false });
+    });
+    el.convCategoryFilter.addEventListener("change", () => {
+      state.categoryFilter = el.convCategoryFilter.value;
+      loadConversations({ autoSelect: false });
+    });
+    el.convPriorityFilter.addEventListener("change", () => {
+      state.priorityFilter = el.convPriorityFilter.value;
+      loadConversations({ autoSelect: false });
+    });
+
+    // Internal Notes Drawer Toggle & Submit (Agent & Admin ONLY)
+    el.toggleNotesBtn.addEventListener("click", async () => {
+      if (isCustomerRole()) return;
+      state.notesOpen = !state.notesOpen;
+      el.notesDrawer.classList.toggle("hidden", !state.notesOpen);
+      el.toggleNotesBtn.classList.toggle("active", state.notesOpen);
+      if (state.notesOpen && state.selectedConvId) {
+        await loadConversationNotes(state.selectedConvId);
+      }
+    });
+    el.closeNotesDrawerBtn.addEventListener("click", () => {
+      state.notesOpen = false;
+      el.notesDrawer.classList.add("hidden");
+      el.toggleNotesBtn.classList.remove("active");
+    });
+    el.noteForm.addEventListener("submit", submitConversationNote);
 
     // Agent Telemetry Drawer Toggle
     el.toggleTelemetryBtn.addEventListener("click", async () => {
@@ -1723,6 +2177,11 @@
     el.agentComposer.addEventListener("submit", (e) => sendAs("Agent", e));
     el.agentJoinBtn.addEventListener("click", agentJoin);
     el.closeConvBtn.addEventListener("click", closeConversation);
+    el.reopenConvBtn.addEventListener("click", reopenConversation);
+    el.exportTxtBtn.addEventListener("click", () => exportTranscript("txt"));
+    el.exportJsonBtn.addEventListener("click", () => exportTranscript("json"));
+    el.transferAgentSelect.addEventListener("change", updateTransferButtonState);
+    el.transferConvBtn.addEventListener("click", transferConversation);
     el.refreshTelemetryBtn.addEventListener("click", async () => {
       await Promise.all([loadTelemetry(), reconcilePersistedMessages()]);
     });
