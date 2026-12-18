@@ -1,196 +1,148 @@
+using Chat.Api.Hubs;
+using Chat.Api.Messaging;
+using Chat.Api.Services;
+using Chat.Contracts;
+using Chat.Infrastructure.Messaging;
+using Chat.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("ChatDb")
+    ?? throw new InvalidOperationException("ConnectionStrings:ChatDb is required.");
+
+builder.Services.AddDbContext<ChatDbContext>(opt => opt.UseNpgsql(connectionString));
+builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+builder.Services.AddSingleton<IChatEventPublisher, RabbitMqEventPublisher>();
+builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddSignalR();
+
+builder.Services.AddCors(opt =>
+{
+    opt.AddDefaultPolicy(policy =>
+        policy.AllowAnyHeader()
+              .AllowAnyMethod()
+              .SetIsOriginAllowed(_ => true)
+              .AllowCredentials());
+});
+
 var app = builder.Build();
 
-// Lưu tạm trong RAM (sẽ thay bằng Database + History Worker ở các chương sau)
-var conversations = new List<ConversationDto>();
-var messages = new List<MessageDto>();
+await EnsureDatabaseReadyAsync(app.Services, app.Logger);
+
+app.UseCors();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 // Health check
-app.MapGet("/", () => Results.Ok(new
+app.MapGet("/health", () => Results.Ok(new
 {
     service = "Chat.Api",
-    status = "running"
+    status = "healthy",
+    timestamp = DateTimeOffset.UtcNow
 }));
 
-// 1. POST /conversations - Tạo phiên hỗ trợ mới (trạng thái Waiting)
-app.MapPost("/conversations", (CreateConversationRequest request) =>
+// 1. POST /conversations - Tao phien ho tro moi (Waiting)
+app.MapPost("/conversations", async (CreateConversationRequest request, IChatService chatService, CancellationToken ct) =>
 {
-    if (string.IsNullOrWhiteSpace(request.CustomerId) ||
-        string.IsNullOrWhiteSpace(request.CustomerName))
-    {
-        return Results.BadRequest(new ApiError(
-            "INVALID_CONVERSATION",
-            "Thieu ma khach hang hoac ten khach hang."));
-    }
-
-    var conversation = new ConversationDto(
-        Id: Guid.NewGuid(),
-        CustomerId: request.CustomerId.Trim(),
-        CustomerName: request.CustomerName.Trim(),
-        AgentId: null,
-        AgentName: null,
-        Status: "Waiting",
-        CreatedAt: DateTimeOffset.UtcNow,
-        ClosedAt: null);
-
-    conversations.Add(conversation);
-    return Results.Created($"/conversations/{conversation.Id}", conversation);
+    var result = await chatService.CreateConversationAsync(request, ct);
+    return result.IsSuccess
+        ? Results.Created($"/conversations/{result.Value!.Id}", result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// 2. GET /conversations - Lấy danh sách phiên (có thể lọc theo ?status=Closed)
-app.MapGet("/conversations", (string? status) =>
+// 2. GET /conversations - Lay danh sach phien (?status=Waiting|Active|Closed)
+app.MapGet("/conversations", async (string? status, IChatService chatService, CancellationToken ct) =>
 {
-    var result = string.IsNullOrWhiteSpace(status)
-        ? conversations
-        : conversations
-            .Where(c => c.Status.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-    return Results.Ok(result.OrderByDescending(c => c.CreatedAt));
+    var list = await chatService.GetConversationsAsync(status, ct);
+    return Results.Ok(list);
 });
 
-// 3. GET /conversations/{id} - Tra cứu chi tiết một phiên
-app.MapGet("/conversations/{id:guid}", (Guid id) =>
+// 3. GET /conversations/{id} - Tra cuu chi tiet phien
+app.MapGet("/conversations/{id:guid}", async (Guid id, IChatService chatService, CancellationToken ct) =>
 {
-    var conversation = conversations.FirstOrDefault(c => c.Id == id);
+    var conversation = await chatService.GetConversationByIdAsync(id, ct);
     return conversation is null
         ? Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."))
         : Results.Ok(conversation);
 });
 
-// 4. GET /conversations/{id}/messages - Tra cứu lịch sử tin nhắn của phiên
-app.MapGet("/conversations/{id:guid}/messages", (Guid id) =>
+// 4. GET /conversations/{id}/messages - Tra cuu lich su tin nhan (da duoc History Worker luu DB)
+app.MapGet("/conversations/{id:guid}/messages", async (Guid id, IChatService chatService, CancellationToken ct) =>
 {
-    var exists = conversations.Any(c => c.Id == id);
-    if (!exists)
-    {
-        return Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
-    }
-
-    var history = messages
-        .Where(m => m.ConversationId == id)
-        .OrderBy(m => m.SentAt)
-        .ToList();
-
-    return Results.Ok(history);
+    var result = await chatService.GetMessagesAsync(id, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// 5. POST /conversations/{id}/close - Đóng phiên hỗ trợ (chuyển sang Closed)
-app.MapPost("/conversations/{id:guid}/close", (Guid id) =>
+// 5. POST /conversations/{id}/close - Dong phien ho tro (Closed) + RabbitMQ + SignalR
+app.MapPost("/conversations/{id:guid}/close", async (Guid id, string? closedBy, IChatService chatService, CancellationToken ct) =>
 {
-    var index = conversations.FindIndex(c => c.Id == id);
-    if (index < 0)
-    {
-        return Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
-    }
-
-    var current = conversations[index];
-    if (current.Status == "Closed")
-    {
-        return Results.BadRequest(new ApiError("ALREADY_CLOSED", "Phien ho tro nay da dong truoc do."));
-    }
-
-    var closed = current with
-    {
-        Status = "Closed",
-        ClosedAt = DateTimeOffset.UtcNow
-    };
-
-    conversations[index] = closed;
-
-    // [Chương sau] Phát sự kiện ConversationClosed vào RabbitMQ và thông báo qua SignalR
-    return Results.Ok(closed);
+    var result = await chatService.CloseConversationAsync(id, closedBy, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// --- 2 ENDPOINT BỔ TRỢ ĐỂ TEST LUỒNG TRONG CHƯƠNG 2 ---
-
-// Nhân viên tư vấn tham gia phiên (Waiting -> Active)
-app.MapPost("/conversations/{id:guid}/join", (Guid id, JoinConversationRequest request) =>
+// 6. POST /conversations/{id}/join - Nhan vien tham gia phien (Waiting -> Active)
+app.MapPost("/conversations/{id:guid}/join", async (Guid id, JoinConversationRequest request, IChatService chatService, CancellationToken ct) =>
 {
-    var index = conversations.FindIndex(c => c.Id == id);
-    if (index < 0)
-    {
-        return Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
-    }
-
-    if (string.IsNullOrWhiteSpace(request.AgentId) || string.IsNullOrWhiteSpace(request.AgentName))
-    {
-        return Results.BadRequest(new ApiError("INVALID_AGENT", "Thieu thong tin nhan vien tu van."));
-    }
-
-    var current = conversations[index];
-    if (current.Status != "Waiting")
-    {
-        return Results.BadRequest(new ApiError("INVALID_STATE", "Chi co the tham gia phien dang o trang thai Waiting."));
-    }
-
-    var active = current with
-    {
-        AgentId = request.AgentId.Trim(),
-        AgentName = request.AgentName.Trim(),
-        Status = "Active"
-    };
-
-    conversations[index] = active;
-    return Results.Ok(active);
+    var result = await chatService.JoinConversationAsync(id, request, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
 });
 
-// Gửi tin nhắn vào phiên (sau này sẽ thay bằng SignalR Hub + đẩy RabbitMQ)
-app.MapPost("/conversations/{id:guid}/messages", (Guid id, SendMessageRequest request) =>
+// 7. POST /conversations/{id}/messages - Gui tin nhan qua REST (broadcast SignalR + publish RabbitMQ)
+app.MapPost("/conversations/{id:guid}/messages", async (Guid id, SendMessageRequest request, IChatService chatService, CancellationToken ct) =>
 {
-    var conversation = conversations.FirstOrDefault(c => c.Id == id);
-    if (conversation is null)
-    {
-        return Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."));
-    }
-
-    if (conversation.Status == "Closed")
-    {
-        return Results.BadRequest(new ApiError("CONVERSATION_CLOSED", "Khong the gui tin nhan vao phien da dong."));
-    }
-
-    if (string.IsNullOrWhiteSpace(request.SenderId) || string.IsNullOrWhiteSpace(request.Content))
-    {
-        return Results.BadRequest(new ApiError("INVALID_MESSAGE", "Thieu nguoi gui hoac noi dung tin nhan."));
-    }
-
-    var msg = new MessageDto(
-        Id: Guid.NewGuid(),
-        ConversationId: id,
-        SenderId: request.SenderId.Trim(),
-        SenderRole: string.IsNullOrWhiteSpace(request.SenderRole) ? "Customer" : request.SenderRole.Trim(),
-        Content: request.Content.Trim(),
-        SentAt: DateTimeOffset.UtcNow);
-
-    messages.Add(msg);
-
-    // [Chương sau] Phát sự kiện MessageSent vào RabbitMQ cho History Worker lưu DB
-    return Results.Created($"/conversations/{id}/messages", msg);
+    var result = await chatService.SendMessageAsync(id, request, ct);
+    return result.IsSuccess
+        ? Results.Created($"/conversations/{id}/messages", result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
 });
+
+// 8. GET /conversations/{id}/summary - Thong ke hoi thoai (duoc History Worker cap nhat)
+app.MapGet("/conversations/{id:guid}/summary", async (Guid id, IChatService chatService, CancellationToken ct) =>
+{
+    var summary = await chatService.GetSummaryAsync(id, ct);
+    return summary is null
+        ? Results.NotFound(new ApiError("CONVERSATION_NOT_FOUND", "Khong tim thay phien ho tro."))
+        : Results.Ok(summary);
+});
+
+// 9. GET /conversations/{id}/events - Audit log su kien da xu ly boi History Worker
+app.MapGet("/conversations/{id:guid}/events", async (Guid id, IChatService chatService, CancellationToken ct) =>
+{
+    var result = await chatService.GetEventLogsAsync(id, ct);
+    return result.IsSuccess
+        ? Results.Ok(result.Value)
+        : Results.Json(result.Error, statusCode: result.StatusCode);
+});
+
+// SignalR Hub
+app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
 
-// Khai báo các DTO (tách biệt dữ liệu đầu vào, đầu ra và lỗi)
-record CreateConversationRequest(string CustomerId, string CustomerName);
-record JoinConversationRequest(string AgentId, string AgentName);
-record SendMessageRequest(string SenderId, string SenderRole, string Content);
-
-record ConversationDto(
-    Guid Id,
-    string CustomerId,
-    string CustomerName,
-    string? AgentId,
-    string? AgentName,
-    string Status,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset? ClosedAt);
-
-record MessageDto(
-    Guid Id,
-    Guid ConversationId,
-    string SenderId,
-    string SenderRole,
-    string Content,
-    DateTimeOffset SentAt);
-
-record ApiError(string Code, string Message);
+static async Task EnsureDatabaseReadyAsync(IServiceProvider services, ILogger logger)
+{
+    const int maxAttempts = 10;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
+    {
+        try
+        {
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            logger.LogInformation("PostgreSQL schema is ready.");
+            return;
+        }
+        catch (Exception ex) when (attempt < maxAttempts)
+        {
+            logger.LogWarning(ex, "Database not ready yet (attempt {Attempt}/{Max}). Retrying in 2s...", attempt, maxAttempts);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
+    }
+}

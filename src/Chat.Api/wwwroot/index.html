@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SupportChatSystem — Realtime Console</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #38bdf8;
+      --purple: #818cf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    header h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; }
+    header span { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+    .grid {
+      display: grid;
+      grid-template-columns: 300px 1fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      font-weight: 600;
+    }
+    .badge.Waiting { background: rgba(245, 158, 11, 0.15); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .badge.Active { background: rgba(34, 197, 94, 0.15); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge.Closed { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); }
+    input, button {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: #21262d;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #30363d; }
+    button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    button.primary:hover { background: #388bfd; }
+    button.danger { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    button.danger:hover { background: rgba(239, 68, 68, 0.25); }
+    .row { display: flex; gap: 8px; }
+    .row > input { flex: 1; min-width: 0; }
+    .conv-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; }
+    .conv-item {
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .conv-item.selected { border-color: var(--accent); }
+    .conv-item .top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
+    .conv-item .meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .messages {
+      height: 360px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .msg.Customer { align-self: flex-start; background: #1f2937; border: 1px solid #374151; }
+    .msg.Agent { align-self: flex-end; background: #172554; border: 1px solid #1d4ed8; }
+    .msg.System { align-self: center; background: transparent; color: var(--muted); font-size: 11px; font-family: ui-monospace, monospace; }
+    .msg .sender { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-family: ui-monospace, monospace; }
+    .status-line { font-size: 12px; font-family: ui-monospace, monospace; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SupportChatSystem</h1>
+    <span>SignalR Hub (/hubs/chat) &bull; RabbitMQ &bull; History Worker &bull; PostgreSQL</span>
+  </header>
+
+  <div class="grid">
+    <!-- Conversations Sidebar -->
+    <section class="card">
+      <div class="card-header">
+        <span>Conversations</span>
+        <button onclick="loadConversations()">Refresh</button>
+      </div>
+      <div class="row">
+        <input id="custId" placeholder="Customer ID" value="CUS01" />
+        <input id="custName" placeholder="Customer Name" value="Nguyen Van A" />
+      </div>
+      <div class="row">
+        <input id="subject" placeholder="Subject" value="Ho tro don hang" />
+        <button class="primary" onclick="createConversation()">Create</button>
+      </div>
+      <div id="convList" class="conv-list"></div>
+    </section>
+
+    <!-- Customer Pane -->
+    <section class="card">
+      <div class="card-header">
+        <span>Customer Client</span>
+        <span id="custHubState" class="status-line">disconnected</span>
+      </div>
+      <div id="custMessages" class="messages"></div>
+      <div class="row">
+        <input id="custInput" placeholder="Tin nhan khach hang..." onkeydown="if(event.key==='Enter') sendAs('Customer')" />
+        <button class="primary" onclick="sendAs('Customer')">Send</button>
+      </div>
+    </section>
+
+    <!-- Agent Pane -->
+    <section class="card">
+      <div class="card-header">
+        <span>Agent Client</span>
+        <span id="agentHubState" class="status-line">disconnected</span>
+      </div>
+      <div class="row">
+        <input id="agentId" placeholder="Agent ID" value="AGT01" />
+        <input id="agentName" placeholder="Agent Name" value="Tu van vien Lan" />
+        <button onclick="agentJoin()">Join</button>
+        <button class="danger" onclick="closeConversation()">Close</button>
+      </div>
+      <div id="agentMessages" class="messages"></div>
+      <div class="row">
+        <input id="agentInput" placeholder="Tin nhan nhan vien..." onkeydown="if(event.key==='Enter') sendAs('Agent')" />
+        <button class="primary" onclick="sendAs('Agent')">Send</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let selectedConvId = null;
+    let customerHub = null;
+    let agentHub = null;
+
+    async function initHubs() {
+      customerHub = new signalR.HubConnectionBuilder().withUrl("/hubs/chat").withAutomaticReconnect().build();
+      agentHub = new signalR.HubConnectionBuilder().withUrl("/hubs/chat").withAutomaticReconnect().build();
+
+      customerHub.on("ReceiveMessage", m => appendMessage("custMessages", m));
+      agentHub.on("ReceiveMessage", m => appendMessage("agentMessages", m));
+
+      customerHub.on("AgentJoined", c => {
+        appendSystem("custMessages", `Agent ${c.agentName} joined (${c.status})`);
+        loadConversations();
+      });
+      agentHub.on("AgentJoined", c => {
+        appendSystem("agentMessages", `Joined as ${c.agentName} (${c.status})`);
+        loadConversations();
+      });
+
+      customerHub.on("ConversationClosed", c => {
+        appendSystem("custMessages", `Conversation closed`);
+        loadConversations();
+      });
+      agentHub.on("ConversationClosed", c => {
+        appendSystem("agentMessages", `Conversation closed`);
+        loadConversations();
+      });
+
+      customerHub.on("ConversationUpdated", () => loadConversations());
+      customerHub.on("Error", err => alert(`[Customer Error] ${err.code}: ${err.message}`));
+      agentHub.on("Error", err => alert(`[Agent Error] ${err.code}: ${err.message}`));
+
+      await customerHub.start();
+      document.getElementById("custHubState").textContent = "connected";
+      await agentHub.start();
+      document.getElementById("agentHubState").textContent = "connected";
+    }
+
+    async function loadConversations() {
+      const res = await fetch("/conversations");
+      const list = await res.json();
+      const el = document.getElementById("convList");
+      el.innerHTML = "";
+      for (const c of list) {
+        const div = document.createElement("div");
+        div.className = "conv-item" + (c.id === selectedConvId ? " selected" : "");
+        div.onclick = () => selectConversation(c.id);
+        div.innerHTML = `
+          <div class="top">
+            <span>${escapeHtml(c.customerName)}</span>
+            <span class="badge ${c.status}">${c.status}</span>
+          </div>
+          <div class="meta">${c.id.slice(0, 8)} &bull; msgs: ${c.messageCount} ${c.agentName ? "&bull; " + escapeHtml(c.agentName) : ""}</div>
+        `;
+        el.appendChild(div);
+      }
+    }
+
+    async function createConversation() {
+      const res = await fetch("/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: document.getElementById("custId").value,
+          customerName: document.getElementById("custName").value,
+          subject: document.getElementById("subject").value
+        })
+      });
+      const conv = await res.json();
+      if (!res.ok) return alert(`${conv.code}: ${conv.message}`);
+      await loadConversations();
+      await selectConversation(conv.id);
+    }
+
+    async function selectConversation(id) {
+      selectedConvId = id;
+      document.getElementById("custMessages").innerHTML = "";
+      document.getElementById("agentMessages").innerHTML = "";
+
+      await customerHub.invoke("JoinConversationGroup", id, document.getElementById("custId").value, document.getElementById("custName").value, "Customer");
+      await agentHub.invoke("JoinConversationGroup", id, document.getElementById("agentId").value, document.getElementById("agentName").value, "Agent");
+
+      const res = await fetch(`/conversations/${id}/messages`);
+      if (res.ok) {
+        const history = await res.json();
+        for (const m of history) {
+          appendMessage("custMessages", m);
+          appendMessage("agentMessages", m);
+        }
+      }
+      await loadConversations();
+    }
+
+    async function agentJoin() {
+      if (!selectedConvId) return alert("Chon phien truoc.");
+      await agentHub.invoke("AgentJoinConversation", selectedConvId, document.getElementById("agentId").value, document.getElementById("agentName").value);
+    }
+
+    async function sendAs(role) {
+      if (!selectedConvId) return alert("Chon phien truoc.");
+      const isCustomer = role === "Customer";
+      const input = document.getElementById(isCustomer ? "custInput" : "agentInput");
+      const content = input.value.trim();
+      if (!content) return;
+
+      const hub = isCustomer ? customerHub : agentHub;
+      const senderId = document.getElementById(isCustomer ? "custId" : "agentId").value;
+      const senderName = document.getElementById(isCustomer ? "custName" : "agentName").value;
+
+      await hub.invoke("SendMessage", selectedConvId, senderId, senderName, role, content);
+      input.value = "";
+    }
+
+    async function closeConversation() {
+      if (!selectedConvId) return alert("Chon phien truoc.");
+      await agentHub.invoke("CloseConversation", selectedConvId, document.getElementById("agentId").value);
+    }
+
+    function appendMessage(containerId, msg) {
+      const box = document.getElementById(containerId);
+      const div = document.createElement("div");
+      div.className = `msg ${msg.senderRole}`;
+      const time = new Date(msg.sentAt).toLocaleTimeString();
+      div.innerHTML = `<div class="sender">${escapeHtml(msg.senderName)} (${msg.senderRole}) &bull; ${time}</div>${escapeHtml(msg.content)}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function appendSystem(containerId, text) {
+      const box = document.getElementById(containerId);
+      const div = document.createElement("div");
+      div.className = "msg System";
+      div.textContent = `--- ${text} ---`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    initHubs().then(loadConversations);
+  </script>
+</body>
+</html>
