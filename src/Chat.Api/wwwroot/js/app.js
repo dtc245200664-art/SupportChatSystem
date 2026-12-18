@@ -1,18 +1,30 @@
 /* ==========================================================================
-   SupportChatSystem — Realtime Console Client (SignalR + REST + Telemetry)
+   SupportChatSystem — Enterprise Customer Support Portal
+   JWT Auth + RBAC Workspaces + SignalR Realtime + CSAT + Overview Telemetry
    ========================================================================== */
 (function () {
   "use strict";
 
+  const TOKEN_KEY = "scs-jwt";
+
   const state = {
+    token: null,
+    user: null, // { id, email, fullName, role, department, createdAt, lastLoginAt }
+    adminMode: "monitor", // "monitor" | "sandbox"
+    agentTelemetryOpen: false,
+
     selectedConvId: null,
     selectedConversation: null,
     selectionVersion: 0,
-    statusFilter: "",
+    statusFilter: "", // "" | "Waiting" | "Active" | "Closed" | "MyActive"
     conversations: [],
+
     customerHub: null,
     agentHub: null,
     telemetryTimer: null,
+
+    csatRating: 0,
+
     kpiValues: {
       totalMessages: null,
       customerMessages: null,
@@ -20,41 +32,89 @@
       firstResponseSeconds: null,
       durationSeconds: null
     },
-    typingTimers: {
-      Customer: null,
-      Agent: null
-    },
-    typingHideTimers: {
-      custPane: null,
-      agentPane: null
-    },
-    isTypingSent: {
-      Customer: false,
-      Agent: false
-    }
+    typingTimers: { Customer: null, Agent: null },
+    typingHideTimers: { custPane: null, agentPane: null },
+    isTypingSent: { Customer: false, Agent: false }
   };
 
   // DOM References
   const el = {
+    // Nav & Appearance
+    navAuthDivider: document.getElementById("navAuthDivider"),
     globalHubPill: document.getElementById("globalHubPill"),
     globalHubDot: document.getElementById("globalHubDot"),
     globalHubText: document.getElementById("globalHubText"),
+    navUserChip: document.getElementById("navUserChip"),
+    navUserAvatar: document.getElementById("navUserAvatar"),
+    navUserName: document.getElementById("navUserName"),
+    navUserRole: document.getElementById("navUserRole"),
+    logoutBtn: document.getElementById("logoutBtn"),
+    navRabbitLink: document.getElementById("navRabbitLink"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     accentButtons: document.querySelectorAll("[data-accent-choice]"),
     fxButtons: document.querySelectorAll("[data-fx-choice]"),
-    filterButtons: document.querySelectorAll(".filter-pill"),
+
+    // Auth Gate
+    authGate: document.getElementById("authGate"),
+    tabLogin: document.getElementById("tabLogin"),
+    tabRegister: document.getElementById("tabRegister"),
+    authError: document.getElementById("authError"),
+    authErrorText: document.getElementById("authErrorText"),
+    loginForm: document.getElementById("loginForm"),
+    loginEmail: document.getElementById("loginEmail"),
+    loginPassword: document.getElementById("loginPassword"),
+    loginSubmitBtn: document.getElementById("loginSubmitBtn"),
+    registerForm: document.getElementById("registerForm"),
+    regFullName: document.getElementById("regFullName"),
+    regEmail: document.getElementById("regEmail"),
+    regPassword: document.getElementById("regPassword"),
+    registerSubmitBtn: document.getElementById("registerSubmitBtn"),
+    demoButtons: document.querySelectorAll(".demo-pill"),
+
+    // App Shell & Admin Overview
+    appShell: document.getElementById("appShell"),
+    adminOverviewSection: document.getElementById("adminOverviewSection"),
+    adminModeMonitor: document.getElementById("adminModeMonitor"),
+    adminModeSandbox: document.getElementById("adminModeSandbox"),
+    refreshOverviewBtn: document.getElementById("refreshOverviewBtn"),
+    ovWaiting: document.getElementById("ovWaiting"),
+    ovActive: document.getElementById("ovActive"),
+    ovClosed: document.getElementById("ovClosed"),
+    ovMessages: document.getElementById("ovMessages"),
+    ovAvgResponse: document.getElementById("ovAvgResponse"),
+    ovAvgRating: document.getElementById("ovAvgRating"),
+    ovOnlineAgentsLabel: document.getElementById("ovOnlineAgentsLabel"),
+    agentsStrip: document.getElementById("agentsStrip"),
+
+    // Console Grid & Queue
+    consoleGrid: document.getElementById("consoleGrid"),
+    cardQueue: document.getElementById("cardQueue"),
+    queueTitle: document.getElementById("queueTitle"),
+    queueSubtitle: document.getElementById("queueSubtitle"),
     convCountChip: document.getElementById("convCountChip"),
     refreshConvBtn: document.getElementById("refreshConvBtn"),
+    filterBar: document.getElementById("filterBar"),
     createConvForm: document.getElementById("createConvForm"),
-    createConvBtn: document.getElementById("createConvBtn"),
+    sandboxCustIdentityRow: document.getElementById("sandboxCustIdentityRow"),
     custId: document.getElementById("custId"),
     custName: document.getElementById("custName"),
     subject: document.getElementById("subject"),
+    ticketCategory: document.getElementById("ticketCategory"),
+    ticketPriority: document.getElementById("ticketPriority"),
+    createConvBtn: document.getElementById("createConvBtn"),
+    createConvBtnLabel: document.getElementById("createConvBtnLabel"),
     convList: document.getElementById("convList"),
 
+    // Customer Pane
+    cardCustomer: document.getElementById("cardCustomer"),
+    custPaneTitle: document.getElementById("custPaneTitle"),
     custHubState: document.getElementById("custHubState"),
     custGroupTag: document.getElementById("custGroupTag"),
     custSessionStrip: document.getElementById("custSessionStrip"),
+    custSessionText: document.getElementById("custSessionText"),
+    custTicketBadges: document.getElementById("custTicketBadges"),
+    custCatChip: document.getElementById("custCatChip"),
+    custPriChip: document.getElementById("custPriChip"),
     copyConvIdBtn: document.getElementById("copyConvIdBtn"),
     copyConvIdText: document.getElementById("copyConvIdText"),
     custStatusPill: document.getElementById("custStatusPill"),
@@ -66,8 +126,33 @@
     custInput: document.getElementById("custInput"),
     custSendBtn: document.getElementById("custSendBtn"),
 
+    // CSAT Rating Card
+    csatCard: document.getElementById("csatCard"),
+    csatStatusLabel: document.getElementById("csatStatusLabel"),
+    csatFormWrap: document.getElementById("csatFormWrap"),
+    csatStars: document.getElementById("csatStars"),
+    csatStarBtns: document.querySelectorAll(".star-btn"),
+    csatComment: document.getElementById("csatComment"),
+    csatSubmitBtn: document.getElementById("csatSubmitBtn"),
+    csatSubmittedView: document.getElementById("csatSubmittedView"),
+    csatReadonlyStars: document.getElementById("csatReadonlyStars"),
+    csatReadonlyComment: document.getElementById("csatReadonlyComment"),
+
+    // Agent Pane
+    cardAgent: document.getElementById("cardAgent"),
+    agentPaneTitle: document.getElementById("agentPaneTitle"),
     agentHubState: document.getElementById("agentHubState"),
     agentGroupTag: document.getElementById("agentGroupTag"),
+    toggleTelemetryBtn: document.getElementById("toggleTelemetryBtn"),
+    agentMetaCustomer: document.getElementById("agentMetaCustomer"),
+    agentMetaSubject: document.getElementById("agentMetaSubject"),
+    agentMetaCat: document.getElementById("agentMetaCat"),
+    agentMetaPri: document.getElementById("agentMetaPri"),
+    agentMetaRating: document.getElementById("agentMetaRating"),
+    agentCopyConvIdBtn: document.getElementById("agentCopyConvIdBtn"),
+    agentCopyConvIdText: document.getElementById("agentCopyConvIdText"),
+    agentStatusPill: document.getElementById("agentStatusPill"),
+    sandboxAgentInputs: document.getElementById("sandboxAgentInputs"),
     agentId: document.getElementById("agentId"),
     agentName: document.getElementById("agentName"),
     agentJoinBtn: document.getElementById("agentJoinBtn"),
@@ -76,10 +161,14 @@
     agentMessages: document.getElementById("agentMessages"),
     agentTypingIndicator: document.getElementById("agentTypingIndicator"),
     agentTypingText: document.getElementById("agentTypingText"),
+    quickRepliesBar: document.getElementById("quickRepliesBar"),
+    quickChips: document.querySelectorAll(".quick-chip"),
     agentComposer: document.getElementById("agentComposer"),
     agentInput: document.getElementById("agentInput"),
     agentSendBtn: document.getElementById("agentSendBtn"),
 
+    // Telemetry Panel
+    telemetryCard: document.getElementById("telemetryCard"),
     copySummaryRouteBtn: document.getElementById("copySummaryRouteBtn"),
     copyEventsRouteBtn: document.getElementById("copyEventsRouteBtn"),
     telemetryIdLabel: document.getElementById("telemetryIdLabel"),
@@ -98,14 +187,27 @@
   };
 
   /* ------------------------------------------------------------------------
-     Theme, Accent & FX Intensity Persistence
+     Authenticated Fetch Wrapper
+     ------------------------------------------------------------------------ */
+  async function apiFetch(url, options = {}) {
+    const headers = Object.assign({}, options.headers || {});
+    if (state.token) {
+      headers["Authorization"] = `Bearer ${state.token}`;
+    }
+    const res = await fetch(url, Object.assign({}, options, { headers }));
+    if (res.status === 401 && !url.startsWith("/auth/login") && !url.startsWith("/auth/register")) {
+      await handleLogout(false);
+      showToast("Phiên đăng nhập hết hạn", "Vui lòng đăng nhập lại.", "error");
+    }
+    return res;
+  }
+
+  /* ------------------------------------------------------------------------
+     Theme, Accent, FX Intensity & Spotlights
      ------------------------------------------------------------------------ */
   function initAppearanceControls() {
-    const currentAccent = document.documentElement.getAttribute("data-accent") || "indigo";
-    markActiveAccent(currentAccent);
-
-    const currentFx = document.documentElement.getAttribute("data-fx") || "full";
-    markActiveFx(currentFx);
+    markActiveAccent(document.documentElement.getAttribute("data-accent") || "indigo");
+    markActiveFx(document.documentElement.getAttribute("data-fx") || "full");
 
     el.themeToggleBtn.addEventListener("click", () => {
       const current = document.documentElement.getAttribute("data-theme") || "light";
@@ -150,22 +252,16 @@
       || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
-  /* ------------------------------------------------------------------------
-     Mouse-Follow Specular Radial Spotlight on Glass & Telemetry Cards
-     ------------------------------------------------------------------------ */
   function initCardSpotlights() {
     const cards = document.querySelectorAll(".glass-card, .telemetry-card");
     cards.forEach((card) => {
       card.addEventListener("pointermove", (e) => {
         if (isMinimalFx()) return;
         const rect = card.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        card.style.setProperty("--mouse-x", `${x.toFixed(1)}px`);
-        card.style.setProperty("--mouse-y", `${y.toFixed(1)}px`);
+        card.style.setProperty("--mouse-x", `${(e.clientX - rect.left).toFixed(1)}px`);
+        card.style.setProperty("--mouse-y", `${(e.clientY - rect.top).toFixed(1)}px`);
         card.style.setProperty("--spotlight-opacity", "1");
       });
-
       card.addEventListener("pointerleave", () => {
         card.style.setProperty("--spotlight-opacity", "0");
       });
@@ -173,7 +269,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Copy-to-Clipboard Pills with Inline Checkmark Feedback
+     Copy Pills & Toasts
      ------------------------------------------------------------------------ */
   async function copyWithFeedback(buttonEl, text, label) {
     if (!text) return;
@@ -190,22 +286,15 @@
         document.execCommand("copy");
         ta.remove();
       }
-
       buttonEl.classList.add("copied");
       clearTimeout(buttonEl._copyTimer);
-      buttonEl._copyTimer = setTimeout(() => {
-        buttonEl.classList.remove("copied");
-      }, 1500);
-
+      buttonEl._copyTimer = setTimeout(() => buttonEl.classList.remove("copied"), 1500);
       showToast("Copied", `${label}: ${text}`, "success");
     } catch (err) {
       showToast("Copy Failed", err.message || "Clipboard access denied.", "error");
     }
   }
 
-  /* ------------------------------------------------------------------------
-     Toast Notifications
-     ------------------------------------------------------------------------ */
   function showToast(title, message, variant = "info") {
     const node = document.createElement("div");
     node.className = `toast ${variant}`;
@@ -226,41 +315,386 @@
   }
 
   /* ------------------------------------------------------------------------
-     SignalR Hubs
+     Auth Gate Logic (Login, Register, Demo 1-Click, Startup Verify, Logout)
+     ------------------------------------------------------------------------ */
+  function showAuthError(msg) {
+    if (!msg) {
+      el.authError.classList.add("hidden");
+      el.authErrorText.textContent = "";
+      return;
+    }
+    el.authErrorText.textContent = msg;
+    el.authError.classList.remove("hidden");
+  }
+
+  function switchAuthTab(mode) {
+    showAuthError("");
+    const isLogin = mode === "login";
+    el.tabLogin.classList.toggle("active", isLogin);
+    el.tabLogin.setAttribute("aria-selected", String(isLogin));
+    el.tabRegister.classList.toggle("active", !isLogin);
+    el.tabRegister.setAttribute("aria-selected", String(!isLogin));
+    el.loginForm.classList.toggle("hidden", !isLogin);
+    el.registerForm.classList.toggle("hidden", isLogin);
+  }
+
+  async function loginWithCredentials(email, password) {
+    showAuthError("");
+    setAuthBusy(true);
+    try {
+      const res = await fetch("/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAuthError(data.message || `Đăng nhập thất bại (HTTP ${res.status}).`);
+        return;
+      }
+      saveSession(data.accessToken, data.user);
+      showToast("Đăng nhập thành công", `Chào mừng ${data.user.fullName} (${data.user.role}).`, "success");
+      await enterApp();
+    } catch (err) {
+      showAuthError(err.message || "Không thể kết nối máy chủ.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleRegister(event) {
+    event.preventDefault();
+    showAuthError("");
+    const fullName = el.regFullName.value.trim();
+    const email = el.regEmail.value.trim();
+    const password = el.regPassword.value;
+
+    if (!fullName || !email || password.length < 6) {
+      showAuthError("Vui lòng nhập đầy đủ họ tên, email và mật khẩu (>= 6 ký tự).");
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const res = await fetch("/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName, email, password })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAuthError(data.message || `Đăng ký thất bại (HTTP ${res.status}).`);
+        return;
+      }
+      saveSession(data.accessToken, data.user);
+      el.registerForm.reset();
+      showToast("Đăng ký thành công", `Tài khoản ${data.user.email} đã sẵn sàng.`, "success");
+      await enterApp();
+    } catch (err) {
+      showAuthError(err.message || "Không thể kết nối máy chủ.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function setAuthBusy(busy) {
+    el.loginSubmitBtn.disabled = busy;
+    el.registerSubmitBtn.disabled = busy;
+    el.demoButtons.forEach((b) => { b.disabled = busy; });
+  }
+
+  function saveSession(token, user) {
+    state.token = token;
+    state.user = user;
+    try { localStorage.setItem(TOKEN_KEY, token); } catch (_) {}
+  }
+
+  async function tryRestoreSession() {
+    let saved = null;
+    try { saved = localStorage.getItem(TOKEN_KEY); } catch (_) {}
+    if (!saved) {
+      showAuthGate();
+      return;
+    }
+
+    state.token = saved;
+    try {
+      const res = await fetch("/auth/me", {
+        headers: { Authorization: `Bearer ${saved}` }
+      });
+      if (!res.ok) {
+        clearSession();
+        showAuthGate();
+        return;
+      }
+      state.user = await res.json();
+      await enterApp();
+    } catch (_) {
+      clearSession();
+      showAuthGate();
+    }
+  }
+
+  function clearSession() {
+    state.token = null;
+    state.user = null;
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+  }
+
+  function showAuthGate() {
+    el.authGate.classList.remove("hidden");
+    el.appShell.classList.add("hidden");
+    el.navUserChip.classList.add("hidden");
+    el.globalHubPill.classList.add("hidden");
+    el.navAuthDivider.classList.add("hidden");
+    el.navRabbitLink.classList.add("hidden");
+  }
+
+  async function handleLogout(notify = true) {
+    await stopHubs();
+    clearSession();
+    state.selectedConvId = null;
+    state.selectedConversation = null;
+    state.conversations = [];
+    state.statusFilter = "";
+    state.csatRating = 0;
+    state.agentTelemetryOpen = false;
+    state.adminMode = "monitor";
+    hideAllTypingIndicators();
+    showAuthGate();
+    if (notify) {
+      showToast("Đã đăng xuất", "Bạn đã thoát khỏi phiên làm việc.", "info");
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Role-Based Workspace Configuration
+     ------------------------------------------------------------------------ */
+  function isCustomerRole() { return state.user && state.user.role === "Customer"; }
+  function isAgentRole() { return state.user && state.user.role === "Agent"; }
+  function isAdminRole() { return state.user && state.user.role === "Admin"; }
+  function isSandboxMode() { return isAdminRole() && state.adminMode === "sandbox"; }
+
+  async function enterApp() {
+    if (!state.user) return;
+
+    // Update Nav Capsule
+    el.authGate.classList.add("hidden");
+    el.appShell.classList.remove("hidden");
+    el.navUserChip.classList.remove("hidden");
+    el.globalHubPill.classList.remove("hidden");
+    el.navAuthDivider.classList.remove("hidden");
+
+    el.navUserAvatar.textContent = getInitials(state.user.fullName);
+    el.navUserName.textContent = state.user.fullName;
+    const roleLower = String(state.user.role || "Customer").toLowerCase();
+    el.navUserRole.textContent = String(state.user.role || "CUSTOMER").toUpperCase();
+    el.navUserRole.className = `role-badge role-${roleLower} mono`;
+
+    // RabbitMQ link only for Agent/Admin
+    el.navRabbitLink.classList.toggle("hidden", isCustomerRole());
+
+    // Pre-fill sandbox identities with sensible defaults
+    if (isAdminRole()) {
+      el.custId.value = "khachhang@gmail.com";
+      el.custName.value = "Nguyen Van A";
+      el.agentId.value = state.user.email;
+      el.agentName.value = state.user.fullName;
+    }
+
+    state.selectedConvId = null;
+    state.selectedConversation = null;
+    state.statusFilter = "";
+    state.adminMode = "monitor";
+    state.agentTelemetryOpen = false;
+
+    applyRoleLayout();
+    buildFilterTabs();
+    syncSelectedUi();
+
+    await initHubs();
+    await loadConversations();
+
+    if (isAdminRole()) {
+      await loadAdminOverview();
+    }
+  }
+
+  function applyRoleLayout() {
+    const cust = isCustomerRole();
+    const agent = isAgentRole();
+    const admin = isAdminRole();
+    const sandbox = isSandboxMode();
+
+    // Admin Overview section
+    el.adminOverviewSection.classList.toggle("hidden", !admin);
+    el.adminModeMonitor.classList.toggle("active", !sandbox);
+    el.adminModeSandbox.classList.toggle("active", sandbox);
+
+    // Console grid columns
+    el.consoleGrid.classList.remove("mode-single", "mode-dual");
+    el.consoleGrid.classList.add(sandbox ? "mode-dual" : "mode-single");
+
+    // Queue Card
+    if (cust) {
+      el.queueTitle.textContent = "My Support Tickets";
+      el.queueSubtitle.textContent = "GET /conversations?mine=true";
+      el.createConvForm.classList.remove("hidden");
+      el.sandboxCustIdentityRow.classList.add("hidden");
+      el.createConvBtnLabel.textContent = "Tạo yêu cầu hỗ trợ";
+    } else if (agent) {
+      el.queueTitle.textContent = "Support Queue";
+      el.queueSubtitle.textContent = "GET /conversations";
+      el.createConvForm.classList.add("hidden");
+    } else {
+      el.queueTitle.textContent = sandbox ? "Sandbox Queue" : "All Conversations";
+      el.queueSubtitle.textContent = "GET /conversations";
+      el.createConvForm.classList.toggle("hidden", !sandbox);
+      el.sandboxCustIdentityRow.classList.toggle("hidden", !sandbox);
+      el.createConvBtnLabel.textContent = "Create Sandbox Ticket";
+    }
+
+    // Customer & Agent Cards visibility
+    el.cardCustomer.classList.toggle("hidden", !(cust || sandbox));
+    el.cardAgent.classList.toggle("hidden", cust);
+
+    el.custPaneTitle.textContent = sandbox ? "Customer Client (Sandbox)" : "Live Support Chat";
+    el.agentPaneTitle.textContent = sandbox ? "Agent Client (Sandbox)" : (admin ? "Admin Monitor & Reply" : "Agent Workspace");
+
+    // Sandbox agent inputs vs auto-authenticated agent
+    el.sandboxAgentInputs.classList.toggle("hidden", !sandbox);
+
+    // Telemetry visibility
+    el.toggleTelemetryBtn.classList.toggle("hidden", !agent);
+    if (admin) {
+      el.telemetryCard.classList.remove("hidden");
+    } else if (agent) {
+      el.telemetryCard.classList.toggle("hidden", !state.agentTelemetryOpen);
+    } else {
+      el.telemetryCard.classList.add("hidden");
+    }
+  }
+
+  function buildFilterTabs() {
+    el.filterBar.innerHTML = "";
+    const tabs = isAgentRole()
+      ? [
+          { value: "", label: "All" },
+          { value: "Waiting", label: "Waiting Queue" },
+          { value: "MyActive", label: "My Active" },
+          { value: "Closed", label: "Closed" }
+        ]
+      : [
+          { value: "", label: "All" },
+          { value: "Waiting", label: "Waiting" },
+          { value: "Active", label: "Active" },
+          { value: "Closed", label: "Closed" }
+        ];
+
+    tabs.forEach((t) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "filter-pill" + (state.statusFilter === t.value ? " active" : "");
+      btn.setAttribute("data-status", t.value);
+      btn.textContent = t.label;
+      btn.addEventListener("click", () => {
+        state.statusFilter = t.value;
+        el.filterBar.querySelectorAll(".filter-pill").forEach((b) => b.classList.toggle("active", b === btn));
+        loadConversations({ autoSelect: false });
+      });
+      el.filterBar.appendChild(btn);
+    });
+  }
+
+  async function setAdminMode(mode) {
+    if (!isAdminRole() || state.adminMode === mode) return;
+    state.adminMode = mode;
+    applyRoleLayout();
+    if (mode === "sandbox" && !isHubConnected(state.customerHub)) {
+      await ensureCustomerHubStarted();
+      if (state.selectedConvId) {
+        await joinHubGroups(state.selectedConvId);
+        // Re-sync messages to customer pane
+        await selectConversation(state.selectedConvId);
+      }
+    } else {
+      syncSelectedUi();
+    }
+    updateHubBadges();
+  }
+
+  /* ------------------------------------------------------------------------
+     Admin Company Overview (GET /stats/overview & GET /auth/agents)
+     ------------------------------------------------------------------------ */
+  async function loadAdminOverview() {
+    if (!isAdminRole()) return;
+    try {
+      const [statsRes, agentsRes] = await Promise.all([
+        apiFetch("/stats/overview"),
+        apiFetch("/auth/agents")
+      ]);
+
+      if (statsRes.ok) {
+        const s = await statsRes.json();
+        el.ovWaiting.textContent = String(s.waitingCount ?? 0);
+        el.ovActive.textContent = String(s.activeCount ?? 0);
+        el.ovClosed.textContent = String(s.closedCount ?? 0);
+        el.ovMessages.textContent = String(s.totalMessages ?? 0);
+        el.ovAvgResponse.textContent = s.averageFirstResponseSeconds !== null && s.averageFirstResponseSeconds !== undefined
+          ? `${Number(s.averageFirstResponseSeconds).toFixed(2)}s`
+          : "--";
+        el.ovAvgRating.innerHTML = s.averageRating !== null && s.averageRating !== undefined
+          ? `${Number(s.averageRating).toFixed(2)} ${starSvg(14, true)}`
+          : "--";
+        el.ovOnlineAgentsLabel.textContent = `Online hub connections: ${s.onlineAgents ?? 0}`;
+      }
+
+      if (agentsRes.ok) {
+        const agents = await agentsRes.json();
+        renderAgentsStrip(Array.isArray(agents) ? agents : []);
+      }
+    } catch (err) {
+      showToast("Overview Error", err.message, "error");
+    }
+  }
+
+  function renderAgentsStrip(agents) {
+    el.agentsStrip.innerHTML = "";
+    if (agents.length === 0) {
+      el.agentsStrip.innerHTML = `<span class="agent-chip-dept mono">No agents registered.</span>`;
+      return;
+    }
+    agents.forEach((a) => {
+      const chip = document.createElement("div");
+      chip.className = "agent-chip";
+      const roleClass = String(a.role || "Agent").toLowerCase();
+      chip.innerHTML = `
+        <span class="user-avatar" aria-hidden="true">${escapeHtml(getInitials(a.fullName))}</span>
+        <div>
+          <div class="agent-chip-name">${escapeHtml(a.fullName)}</div>
+          <div class="agent-chip-dept">${escapeHtml(a.department || a.email)}</div>
+        </div>
+        <span class="role-badge role-${roleClass} mono">${escapeHtml(a.role)}</span>
+        <span class="agent-chip-load" title="Active conversations">${a.activeConversationCount} active</span>
+      `;
+      el.agentsStrip.appendChild(chip);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     SignalR Hubs (Authenticated via accessTokenFactory)
      ------------------------------------------------------------------------ */
   function isHubConnected(hub) {
     return Boolean(hub && typeof window.signalR !== "undefined" && hub.state === window.signalR.HubConnectionState.Connected);
   }
 
-  function updateHubBadges() {
-    const cState = hubStateText(state.customerHub);
-    const aState = hubStateText(state.agentHub);
-
-    setBadge(el.custHubState, cState);
-    setBadge(el.agentHubState, aState);
-
-    if (cState === "connected" && aState === "connected") {
-      el.globalHubDot.className = "pulse-dot";
-      el.globalHubText.textContent = "Hub Connected (/hubs/chat)";
-    } else if (cState === "reconnecting" || aState === "reconnecting") {
-      el.globalHubDot.className = "pulse-dot connecting";
-      el.globalHubText.textContent = "Reconnecting /hubs/chat";
-    } else {
-      el.globalHubDot.className = "pulse-dot disconnected";
-      el.globalHubText.textContent = "Hub Disconnected";
-    }
-  }
-
   function hubStateText(hub) {
     if (!hub || typeof window.signalR === "undefined") return "disconnected";
     switch (hub.state) {
-      case window.signalR.HubConnectionState.Connected:
-        return "connected";
+      case window.signalR.HubConnectionState.Connected: return "connected";
       case window.signalR.HubConnectionState.Reconnecting:
-      case window.signalR.HubConnectionState.Connecting:
-        return "reconnecting";
-      default:
-        return "disconnected";
+      case window.signalR.HubConnectionState.Connecting: return "reconnecting";
+      default: return "disconnected";
     }
   }
 
@@ -269,33 +703,47 @@
     target.className = `conn-badge ${stateStr} mono`;
   }
 
-  async function initHubs() {
-    if (typeof window.signalR === "undefined") {
-      updateHubBadges();
-      showToast("SignalR Unavailable", "Could not load SignalR client library from CDN. REST polling still works.", "error");
-      return;
+  function updateHubBadges() {
+    const needCust = isCustomerRole() || isSandboxMode();
+    const needAgent = !isCustomerRole();
+
+    const cState = hubStateText(state.customerHub);
+    const aState = hubStateText(state.agentHub);
+
+    setBadge(el.custHubState, cState);
+    setBadge(el.agentHubState, aState);
+
+    const activeStates = [];
+    if (needCust) activeStates.push(cState);
+    if (needAgent) activeStates.push(aState);
+
+    if (activeStates.length > 0 && activeStates.every((s) => s === "connected")) {
+      el.globalHubDot.className = "pulse-dot";
+      el.globalHubText.textContent = "Hub Connected (/hubs/chat)";
+    } else if (activeStates.some((s) => s === "reconnecting")) {
+      el.globalHubDot.className = "pulse-dot connecting";
+      el.globalHubText.textContent = "Reconnecting /hubs/chat";
+    } else {
+      el.globalHubDot.className = "pulse-dot disconnected";
+      el.globalHubText.textContent = "Hub Disconnected";
     }
+  }
 
-    state.customerHub = new window.signalR.HubConnectionBuilder()
-      .withUrl("/hubs/chat")
+  function buildHubConnection() {
+    return new window.signalR.HubConnectionBuilder()
+      .withUrl("/hubs/chat", {
+        accessTokenFactory: () => state.token || ""
+      })
       .withAutomaticReconnect()
       .build();
+  }
 
-    state.agentHub = new window.signalR.HubConnectionBuilder()
-      .withUrl("/hubs/chat")
-      .withAutomaticReconnect()
-      .build();
+  async function ensureCustomerHubStarted() {
+    if (typeof window.signalR === "undefined") return;
+    if (state.customerHub && isHubConnected(state.customerHub)) return;
 
-    [state.customerHub, state.agentHub].forEach((hub) => {
-      hub.onreconnecting(updateHubBadges);
-      hub.onreconnected(async () => {
-        updateHubBadges();
-        if (state.selectedConvId) {
-          await joinHubGroups(state.selectedConvId);
-        }
-      });
-      hub.onclose(updateHubBadges);
-    });
+    state.customerHub = buildHubConnection();
+    wireHubLifecycle(state.customerHub);
 
     state.customerHub.on("ReceiveMessage", (m) => {
       if (m.conversationId === state.selectedConvId) {
@@ -305,6 +753,60 @@
       }
     });
 
+    state.customerHub.on("Typing", (evt) => {
+      if (!evt || evt.conversationId !== state.selectedConvId) return;
+      if (evt.role === "Agent") {
+        showTypingIndicator("custPane", `${evt.participantName || "Agent"} đang nhập...`, evt.isTyping);
+      }
+    });
+
+    state.customerHub.on("AgentJoined", (conv) => {
+      if (conv.id === state.selectedConvId) {
+        state.selectedConversation = conv;
+        appendSystem(el.custMessages, `Tư vấn viên ${conv.agentName || conv.agentId} đã tham gia (${conv.status})`);
+        syncSelectedUi();
+        scheduleTelemetryRefresh();
+      }
+      loadConversations({ autoSelect: false });
+    });
+
+    state.customerHub.on("ConversationClosed", (conv) => {
+      if (conv.id === state.selectedConvId) {
+        state.selectedConversation = conv;
+        hideAllTypingIndicators();
+        appendSystem(el.custMessages, "Phiên hỗ trợ đã đóng");
+        syncSelectedUi();
+        scheduleTelemetryRefresh();
+      }
+      loadConversations({ autoSelect: false });
+    });
+
+    state.customerHub.on("ConversationUpdated", (conv) => {
+      if (conv && conv.id === state.selectedConvId) {
+        state.selectedConversation = conv;
+        syncSelectedUi();
+      }
+      loadConversations({ autoSelect: false });
+    });
+
+    state.customerHub.on("Error", (err) => {
+      showToast(`Customer Hub Error (${err.code || "ERR"})`, err.message || "Operation failed.", "error");
+    });
+
+    try {
+      await state.customerHub.start();
+    } catch (err) {
+      showToast("SignalR Error", err.message || "Could not connect Customer hub.", "error");
+    }
+  }
+
+  async function ensureAgentHubStarted() {
+    if (typeof window.signalR === "undefined") return;
+    if (state.agentHub && isHubConnected(state.agentHub)) return;
+
+    state.agentHub = buildHubConnection();
+    wireHubLifecycle(state.agentHub);
+
     state.agentHub.on("ReceiveMessage", (m) => {
       if (m.conversationId === state.selectedConvId) {
         appendMessage(el.agentMessages, m, "Realtime");
@@ -313,74 +815,45 @@
       }
     });
 
-    state.customerHub.on("Typing", (evt) => {
-      if (!evt || evt.conversationId !== state.selectedConvId) return;
-      if (evt.role === "Agent") {
-        showTypingIndicator("custPane", `${evt.participantName || "Agent"} is typing...`, evt.isTyping);
-      }
-    });
-
     state.agentHub.on("Typing", (evt) => {
       if (!evt || evt.conversationId !== state.selectedConvId) return;
       if (evt.role === "Customer") {
-        showTypingIndicator("agentPane", `${evt.participantName || "Customer"} is typing...`, evt.isTyping);
+        showTypingIndicator("agentPane", `${evt.participantName || "Customer"} đang nhập...`, evt.isTyping);
       }
-    });
-
-    state.customerHub.on("AgentJoined", (conv) => {
-      if (conv.id === state.selectedConvId) {
-        state.selectedConversation = conv;
-        appendSystem(el.custMessages, `Agent ${conv.agentName || conv.agentId} joined (${conv.status})`);
-        syncSelectedUi();
-        scheduleTelemetryRefresh();
-      }
-      loadConversations();
     });
 
     state.agentHub.on("AgentJoined", (conv) => {
       if (conv.id === state.selectedConvId) {
         state.selectedConversation = conv;
-        appendSystem(el.agentMessages, `Joined as ${conv.agentName || conv.agentId} (${conv.status})`);
+        appendSystem(el.agentMessages, `Đã tiếp nhận bởi ${conv.agentName || conv.agentId} (${conv.status})`);
         syncSelectedUi();
         scheduleTelemetryRefresh();
-        showToast("Agent Joined", `${conv.agentName || conv.agentId} is now Active on this session.`, "success");
+        showToast("Đã tiếp nhận phiên", `${conv.agentName || conv.agentId} đang hỗ trợ phiên này.`, "success");
       }
-      loadConversations();
-    });
-
-    state.customerHub.on("ConversationClosed", (conv) => {
-      if (conv.id === state.selectedConvId) {
-        state.selectedConversation = conv;
-        hideAllTypingIndicators();
-        appendSystem(el.custMessages, "Conversation closed");
-        syncSelectedUi();
-        scheduleTelemetryRefresh();
-      }
-      loadConversations();
+      loadConversations({ autoSelect: false });
+      if (isAdminRole()) loadAdminOverview();
     });
 
     state.agentHub.on("ConversationClosed", (conv) => {
       if (conv.id === state.selectedConvId) {
         state.selectedConversation = conv;
         hideAllTypingIndicators();
-        appendSystem(el.agentMessages, "Conversation closed");
+        appendSystem(el.agentMessages, "Phiên hỗ trợ đã đóng");
         syncSelectedUi();
         scheduleTelemetryRefresh();
-        showToast("Session Closed", `Conversation ${shortId(conv.id)} is now Closed.`, "info");
+        showToast("Đã đóng phiên", `Ticket ${shortId(conv.id)} đã chuyển sang Closed.`, "info");
       }
-      loadConversations();
+      loadConversations({ autoSelect: false });
+      if (isAdminRole()) loadAdminOverview();
     });
 
-    state.customerHub.on("ConversationUpdated", (conv) => {
+    state.agentHub.on("ConversationUpdated", (conv) => {
       if (conv && conv.id === state.selectedConvId) {
         state.selectedConversation = conv;
         syncSelectedUi();
       }
-      loadConversations();
-    });
-
-    state.customerHub.on("Error", (err) => {
-      showToast(`Customer Hub Error (${err.code || "ERR"})`, err.message || "Operation failed.", "error");
+      loadConversations({ autoSelect: false });
+      if (isAdminRole()) loadAdminOverview();
     });
 
     state.agentHub.on("Error", (err) => {
@@ -388,15 +861,60 @@
     });
 
     try {
-      await Promise.all([state.customerHub.start(), state.agentHub.start()]);
-      updateHubBadges();
+      await state.agentHub.start();
     } catch (err) {
-      updateHubBadges();
-      showToast("SignalR Connection Failed", err.message || "Could not connect to /hubs/chat.", "error");
+      showToast("SignalR Error", err.message || "Could not connect Agent hub.", "error");
     }
   }
 
+  function wireHubLifecycle(hub) {
+    hub.onreconnecting(updateHubBadges);
+    hub.onreconnected(async () => {
+      updateHubBadges();
+      if (state.selectedConvId) {
+        await joinHubGroups(state.selectedConvId);
+      }
+    });
+    hub.onclose(updateHubBadges);
+  }
+
+  async function initHubs() {
+    await stopHubs();
+    if (typeof window.signalR === "undefined") {
+      updateHubBadges();
+      showToast("SignalR Unavailable", "Could not load SignalR client library from CDN.", "error");
+      return;
+    }
+
+    const tasks = [];
+    if (isCustomerRole() || isSandboxMode()) {
+      tasks.push(ensureCustomerHubStarted());
+    }
+    if (!isCustomerRole()) {
+      tasks.push(ensureAgentHubStarted());
+    }
+    await Promise.all(tasks);
+    updateHubBadges();
+  }
+
+  async function stopHubs() {
+    const tasks = [];
+    if (state.customerHub) {
+      tasks.push(state.customerHub.stop().catch(() => {}));
+      state.customerHub = null;
+    }
+    if (state.agentHub) {
+      tasks.push(state.agentHub.stop().catch(() => {}));
+      state.agentHub = null;
+    }
+    if (tasks.length > 0) await Promise.allSettled(tasks);
+    updateHubBadges();
+  }
+
   function getActiveCustomerIdentity() {
+    if (isCustomerRole() && state.user) {
+      return { id: state.user.email, name: state.user.fullName };
+    }
     const conv = state.selectedConversation;
     return {
       id: (conv && conv.customerId) || el.custId.value.trim() || "CUS01",
@@ -405,9 +923,12 @@
   }
 
   function getActiveAgentIdentity() {
+    if (!isSandboxMode() && state.user) {
+      return { id: state.user.email, name: state.user.fullName };
+    }
     return {
-      id: el.agentId.value.trim() || "AGT01",
-      name: el.agentName.value.trim() || "Agent"
+      id: el.agentId.value.trim() || (state.user && state.user.email) || "AGT01",
+      name: el.agentName.value.trim() || (state.user && state.user.fullName) || "Agent"
     };
   }
 
@@ -422,9 +943,8 @@
     if (isHubConnected(state.agentHub)) {
       tasks.push(state.agentHub.invoke("JoinConversationGroup", convId, agent.id, agent.name, "Agent"));
     }
-
     if (tasks.length > 0) {
-      await Promise.all(tasks);
+      await Promise.allSettled(tasks);
     }
   }
 
@@ -442,7 +962,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Typing Indicators (SignalR SendTyping / Typing)
+     Typing Indicators
      ------------------------------------------------------------------------ */
   function showTypingIndicator(paneKey, text, isTyping) {
     const indicator = paneKey === "custPane" ? el.custTypingIndicator : el.agentTypingIndicator;
@@ -476,7 +996,6 @@
     if (!state.selectedConvId || !state.selectedConversation || state.selectedConversation.status === "Closed") {
       return;
     }
-
     const isCustomer = role === "Customer";
     const hub = isCustomer ? state.customerHub : state.agentHub;
     if (!isHubConnected(hub)) return;
@@ -489,9 +1008,7 @@
         hub.invoke("SendTyping", state.selectedConvId, identity.id, identity.name, role, true).catch(() => {});
       }
       clearTimeout(state.typingTimers[role]);
-      state.typingTimers[role] = setTimeout(() => {
-        notifyTyping(role, false);
-      }, 1600);
+      state.typingTimers[role] = setTimeout(() => notifyTyping(role, false), 1600);
     } else {
       clearTimeout(state.typingTimers[role]);
       if (state.isTypingSent[role]) {
@@ -502,19 +1019,41 @@
   }
 
   /* ------------------------------------------------------------------------
-     REST Calls: Conversations, Messages, Summary, Events
+     Conversations REST & Selection
      ------------------------------------------------------------------------ */
   async function loadConversations(options) {
+    if (!state.user) return;
     const autoSelect = !(options && options.autoSelect === false);
-    const url = state.statusFilter
-      ? `/conversations?status=${encodeURIComponent(state.statusFilter)}`
-      : "/conversations";
+
+    const params = new URLSearchParams();
+    if (isCustomerRole()) {
+      params.set("mine", "true");
+    }
+    if (state.statusFilter === "MyActive") {
+      params.set("status", "Active");
+    } else if (state.statusFilter) {
+      params.set("status", state.statusFilter);
+    }
+
+    const qs = params.toString();
+    const url = qs ? `/conversations?${qs}` : "/conversations";
 
     try {
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const list = await res.json();
-      state.conversations = Array.isArray(list) ? list : [];
+      let list = await res.json();
+      list = Array.isArray(list) ? list : [];
+
+      if (state.statusFilter === "MyActive" && state.user) {
+        const uid = String(state.user.id || "").toLowerCase();
+        const uemail = String(state.user.email || "").toLowerCase();
+        list = list.filter((c) => {
+          const aid = String(c.agentId || "").toLowerCase();
+          return aid === uid || aid === uemail || c.agentName === state.user.fullName;
+        });
+      }
+
+      state.conversations = list;
 
       if (state.selectedConvId) {
         const match = state.conversations.find((c) => c.id === state.selectedConvId);
@@ -530,7 +1069,7 @@
         await selectConversation(state.conversations[0].id);
       }
     } catch (err) {
-      showToast("Failed to Load Conversations", err.message, "error");
+      showToast("Failed to Load Tickets", err.message, "error");
     }
   }
 
@@ -539,7 +1078,8 @@
     el.convList.innerHTML = "";
 
     if (state.conversations.length === 0) {
-      el.convList.innerHTML = `<div class="conv-empty">No conversations${state.statusFilter ? ` with status ${escapeHtml(state.statusFilter)}` : ""}.</div>`;
+      const label = state.statusFilter ? ` (${escapeHtml(state.statusFilter)})` : "";
+      el.convList.innerHTML = `<div class="conv-empty">Chưa có yêu cầu hỗ trợ nào${label}.</div>`;
       return;
     }
 
@@ -551,7 +1091,12 @@
       item.addEventListener("click", () => selectConversation(c.id));
 
       const agentMeta = c.agentName ? `<span>agent: ${escapeHtml(c.agentName)}</span>` : `<span>unassigned</span>`;
-      const subjectText = c.subject ? escapeHtml(c.subject) : "No subject";
+      const subjectText = c.subject ? escapeHtml(c.subject) : "Không có tiêu đề";
+      const category = c.category || "General";
+      const priority = c.priority || "Normal";
+      const ratingBadge = c.rating
+        ? `<span class="csat-mini-badge">${c.rating} ${starSvg(10, true)}</span>`
+        : "";
 
       item.innerHTML = `
         <div class="conv-top">
@@ -559,6 +1104,11 @@
           <span class="status-pill ${escapeHtml(c.status)}">${escapeHtml(c.status)}</span>
         </div>
         <div class="conv-subject">${subjectText}</div>
+        <div class="ticket-badges">
+          <span class="meta-chip">${escapeHtml(category)}</span>
+          <span class="priority-pill ${escapeHtml(priority)}">${escapeHtml(priority)}</span>
+          ${ratingBadge}
+        </div>
         <div class="conv-meta">
           <span>${shortId(c.id)}</span>
           <span>msgs: ${c.messageCount}</span>
@@ -571,9 +1121,17 @@
 
   async function createConversation(event) {
     event.preventDefault();
-    const customerId = el.custId.value.trim();
-    const customerName = el.custName.value.trim();
     const subject = el.subject.value.trim();
+    const category = el.ticketCategory.value || "Khác";
+    const priority = el.ticketPriority.value || "Normal";
+
+    let customerId = state.user ? state.user.email : "";
+    let customerName = state.user ? state.user.fullName : "";
+
+    if (isSandboxMode()) {
+      customerId = el.custId.value.trim() || customerId;
+      customerName = el.custName.value.trim() || customerName;
+    }
 
     if (!customerId || !customerName) {
       showToast("Missing Fields", "Customer ID and Customer Name are required.", "error");
@@ -582,19 +1140,21 @@
 
     el.createConvBtn.disabled = true;
     try {
-      const res = await fetch("/conversations", {
+      const res = await apiFetch("/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerId, customerName, subject })
+        body: JSON.stringify({ customerId, customerName, subject, category, priority })
       });
       const payload = await res.json();
       if (!res.ok) {
         showToast(`Create Failed (${payload.code || res.status})`, payload.message || "Request rejected.", "error");
         return;
       }
-      showToast("Conversation Created", `Session ${shortId(payload.id)} queued as Waiting.`, "success");
+      el.subject.value = "";
+      showToast("Đã tạo yêu cầu", `Ticket ${shortId(payload.id)} đã vào hàng đợi Waiting.`, "success");
       await loadConversations({ autoSelect: false });
       await selectConversation(payload.id);
+      if (isAdminRole()) await loadAdminOverview();
     } catch (err) {
       showToast("Network Error", err.message, "error");
     } finally {
@@ -606,6 +1166,7 @@
     const version = ++state.selectionVersion;
     const previousId = state.selectedConvId;
     state.selectedConvId = id;
+    state.csatRating = 0;
     hideAllTypingIndicators();
 
     try {
@@ -615,8 +1176,8 @@
       }
 
       const [detailRes, msgRes] = await Promise.all([
-        fetch(`/conversations/${id}`),
-        fetch(`/conversations/${id}/messages`)
+        apiFetch(`/conversations/${id}`),
+        apiFetch(`/conversations/${id}/messages`)
       ]);
       if (version !== state.selectionVersion) return;
 
@@ -634,7 +1195,7 @@
         const history = await msgRes.json();
         if (version !== state.selectionVersion) return;
         if (history.length === 0) {
-          appendSystem(el.custMessages, `Connected to ${groupName(id)}`);
+          appendSystem(el.custMessages, `Đã kết nối phòng ${groupName(id)}`);
           appendSystem(el.agentMessages, `Connected to ${groupName(id)}`);
         } else {
           for (const m of history) {
@@ -649,7 +1210,10 @@
 
       syncSelectedUi();
       renderConversationList();
-      await loadTelemetry();
+
+      if (isAdminRole() || (isAgentRole() && state.agentTelemetryOpen)) {
+        await loadTelemetry();
+      }
     } catch (err) {
       if (version === state.selectionVersion) {
         showToast("Failed to Open Session", err.message, "error");
@@ -657,6 +1221,9 @@
     }
   }
 
+  /* ------------------------------------------------------------------------
+     Agent Actions (Claim/Join, Send, Close) & CSAT Rating
+     ------------------------------------------------------------------------ */
   async function agentJoin() {
     if (!state.selectedConvId) return;
     if (!isHubConnected(state.agentHub)) {
@@ -712,29 +1279,69 @@
       return;
     }
 
-    const closedBy = el.agentId.value.trim() || "AGT01";
+    const agent = getActiveAgentIdentity();
     try {
       notifyTyping("Customer", false);
       notifyTyping("Agent", false);
-      await state.agentHub.invoke("CloseConversation", state.selectedConvId, closedBy);
+      await state.agentHub.invoke("CloseConversation", state.selectedConvId, agent.id);
       scheduleTelemetryRefresh();
     } catch (err) {
       showToast("Close Failed", err.message, "error");
     }
   }
 
+  function updateCsatStarsVisual(hoverValue = 0) {
+    const activeVal = hoverValue || state.csatRating;
+    el.csatStarBtns.forEach((btn) => {
+      const val = Number(btn.getAttribute("data-star"));
+      btn.classList.toggle("active", val <= state.csatRating);
+      btn.classList.toggle("hovered", hoverValue > 0 && val <= activeVal);
+    });
+    el.csatSubmitBtn.disabled = state.csatRating < 1 || state.csatRating > 5;
+  }
+
+  async function submitCsatRating() {
+    if (!state.selectedConvId || state.csatRating < 1 || state.csatRating > 5) return;
+    el.csatSubmitBtn.disabled = true;
+    try {
+      const comment = el.csatComment.value.trim() || null;
+      const res = await apiFetch(`/conversations/${state.selectedConvId}/rate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rating: state.csatRating, comment })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("Gửi đánh giá thất bại", data.message || `HTTP ${res.status}`, "error");
+        el.csatSubmitBtn.disabled = false;
+        return;
+      }
+      state.selectedConversation = data;
+      el.csatComment.value = "";
+      syncSelectedUi();
+      showToast("Cảm ơn đánh giá!", `Bạn đã đánh giá ${data.rating}/5 sao cho phiên hỗ trợ.`, "success");
+      await loadConversations({ autoSelect: false });
+      if (isAdminRole()) await loadAdminOverview();
+    } catch (err) {
+      showToast("Network Error", err.message, "error");
+      el.csatSubmitBtn.disabled = false;
+    }
+  }
+
   /* ------------------------------------------------------------------------
-     Telemetry: /summary + /events + Persisted Reconciliation + KPI Animation
+     Telemetry & Persisted Reconciliation
      ------------------------------------------------------------------------ */
   function scheduleTelemetryRefresh() {
     if (state.telemetryTimer) clearTimeout(state.telemetryTimer);
-    // Allow HistoryWorker a brief window to consume RabbitMQ & persist to PostgreSQL
     state.telemetryTimer = setTimeout(async () => {
-      await Promise.all([
-        loadTelemetry(),
-        loadConversations(),
-        reconcilePersistedMessages()
-      ]);
+      const jobs = [loadConversations({ autoSelect: false }), reconcilePersistedMessages()];
+      if (isAdminRole() || (isAgentRole() && state.agentTelemetryOpen)) {
+        jobs.push(loadTelemetry());
+      }
+      if (isAdminRole()) {
+        jobs.push(loadAdminOverview());
+      }
+      await Promise.all(jobs);
     }, 550);
   }
 
@@ -742,7 +1349,7 @@
     const id = state.selectedConvId;
     if (!id) return;
     try {
-      const res = await fetch(`/conversations/${id}/messages`);
+      const res = await apiFetch(`/conversations/${id}/messages`);
       if (!res.ok || state.selectedConvId !== id) return;
       const persisted = await res.json();
       if (!Array.isArray(persisted) || state.selectedConvId !== id) return;
@@ -750,9 +1357,7 @@
         markMessagePersisted(el.custMessages, m.id);
         markMessagePersisted(el.agentMessages, m.id);
       }
-    } catch (_) {
-      // Non-fatal reconciliation retry will occur on next refresh
-    }
+    } catch (_) {}
   }
 
   async function loadTelemetry() {
@@ -762,8 +1367,8 @@
 
     try {
       const [summaryRes, eventsRes] = await Promise.all([
-        fetch(`/conversations/${id}/summary`),
-        fetch(`/conversations/${id}/events`)
+        apiFetch(`/conversations/${id}/summary`),
+        apiFetch(`/conversations/${id}/events`)
       ]);
 
       if (state.selectedConvId !== id) return;
@@ -830,8 +1435,7 @@
     function tick(now) {
       const progress = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      const current = startVal + delta * eased;
-      targetEl.textContent = format(current);
+      targetEl.textContent = format(startVal + delta * eased);
       if (progress < 1) {
         targetEl._rafId = requestAnimationFrame(tick);
       } else {
@@ -879,7 +1483,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     UI State Helpers
+     UI State Sync Helpers
      ------------------------------------------------------------------------ */
   function syncSelectedUi() {
     const conv = state.selectedConversation;
@@ -896,29 +1500,92 @@
     el.refreshTelemetryBtn.disabled = !hasSelection;
 
     if (hasSelection) {
+      const category = conv.category || "General";
+      const priority = conv.priority || "Normal";
       const subjectLabel = conv.subject ? ` — ${conv.subject}` : "";
-      el.custSessionStrip.querySelector(".session-strip-text").textContent =
-        `${conv.customerName} (${conv.customerId})${subjectLabel}`;
+
+      // Customer Strip
+      el.custSessionText.textContent = `${conv.customerName} (${conv.customerId})${subjectLabel}`;
+      el.custTicketBadges.classList.remove("hidden");
+      el.custCatChip.textContent = category;
+      el.custPriChip.textContent = priority;
+      el.custPriChip.className = `priority-pill ${priority}`;
       el.copyConvIdText.textContent = shortId(conv.id);
       el.copyConvIdBtn.classList.remove("hidden");
       el.custStatusPill.textContent = conv.status;
       el.custStatusPill.className = `status-pill ${conv.status}`;
+
+      // Agent Metadata Bar
+      el.agentMetaCustomer.textContent = `${conv.customerName} (${conv.customerId})`;
+      el.agentMetaSubject.textContent = conv.subject || "Không có tiêu đề";
+      el.agentMetaCat.textContent = category;
+      el.agentMetaCat.classList.remove("hidden");
+      el.agentMetaPri.textContent = priority;
+      el.agentMetaPri.className = `priority-pill ${priority}`;
+      el.agentCopyConvIdText.textContent = shortId(conv.id);
+      el.agentCopyConvIdBtn.classList.remove("hidden");
+      el.agentStatusPill.textContent = conv.status;
+      el.agentStatusPill.className = `status-pill ${conv.status}`;
+
+      if (conv.rating) {
+        el.agentMetaRating.innerHTML = `CSAT ${conv.rating}/5 ${starSvg(11, true)}`;
+        el.agentMetaRating.title = conv.ratingComment || "";
+        el.agentMetaRating.classList.remove("hidden");
+      } else {
+        el.agentMetaRating.classList.add("hidden");
+      }
     } else {
-      el.custSessionStrip.querySelector(".session-strip-text").textContent =
-        "Select or create a conversation to connect.";
+      el.custSessionText.textContent = "Chọn hoặc tạo một yêu cầu hỗ trợ để kết nối.";
+      el.custTicketBadges.classList.add("hidden");
       el.copyConvIdBtn.classList.add("hidden");
       el.custStatusPill.className = "status-pill hidden";
+
+      el.agentMetaCustomer.textContent = "Chưa chọn yêu cầu";
+      el.agentMetaSubject.textContent = "Chọn một phiên từ hàng đợi bên trái để tiếp nhận và phản hồi.";
+      el.agentMetaCat.classList.add("hidden");
+      el.agentMetaPri.classList.add("hidden");
+      el.agentMetaRating.classList.add("hidden");
+      el.agentCopyConvIdBtn.classList.add("hidden");
+      el.agentStatusPill.className = "status-pill hidden";
     }
 
+    // Closed banners
     el.custClosedBanner.classList.toggle("hidden", !isClosed);
     el.agentClosedBanner.classList.toggle("hidden", !isClosed);
 
-    el.custInput.disabled = !hasSelection || isClosed;
-    el.custSendBtn.disabled = !hasSelection || isClosed;
-    el.agentInput.disabled = !hasSelection || isClosed;
-    el.agentSendBtn.disabled = !hasSelection || isClosed;
+    // CSAT Rating Card (shown in Customer pane when closed)
+    const showCsat = isClosed && (isCustomerRole() || isSandboxMode());
+    el.csatCard.classList.toggle("hidden", !showCsat);
+    if (showCsat) {
+      if (conv.rating) {
+        el.csatStatusLabel.textContent = `Đã đánh giá ${conv.rating}/5`;
+        el.csatFormWrap.classList.add("hidden");
+        el.csatSubmittedView.classList.remove("hidden");
+        let starsHtml = "";
+        for (let i = 1; i <= 5; i++) {
+          starsHtml += starSvg(18, i <= conv.rating);
+        }
+        el.csatReadonlyStars.innerHTML = starsHtml;
+        el.csatReadonlyComment.textContent = conv.ratingComment
+          ? `"${conv.ratingComment}"`
+          : "Cảm ơn bạn đã gửi đánh giá chất lượng phục vụ.";
+      } else {
+        el.csatStatusLabel.textContent = "Chưa đánh giá";
+        el.csatFormWrap.classList.remove("hidden");
+        el.csatSubmittedView.classList.add("hidden");
+        updateCsatStarsVisual(0);
+      }
+    }
+
+    // Composers & Controls
+    const canSend = hasSelection && !isClosed;
+    el.custInput.disabled = !canSend;
+    el.custSendBtn.disabled = !canSend;
+    el.agentInput.disabled = !canSend;
+    el.agentSendBtn.disabled = !canSend;
     el.agentJoinBtn.disabled = !hasSelection || !isWaiting;
-    el.closeConvBtn.disabled = !hasSelection || isClosed;
+    el.closeConvBtn.disabled = !canSend;
+    el.quickChips.forEach((chip) => { chip.disabled = !canSend; });
   }
 
   function clearMessages(container) {
@@ -950,18 +1617,14 @@
     if (msg.id) {
       const existing = container.querySelector(`[data-msg-id="${CSS.escape(String(msg.id))}"]`);
       if (existing) {
-        if (effectiveStatus === "Persisted") {
-          markMessagePersisted(container, msg.id);
-        }
+        if (effectiveStatus === "Persisted") markMessagePersisted(container, msg.id);
         return;
       }
     }
 
     const div = document.createElement("div");
     div.className = `msg ${escapeHtml(msg.senderRole)}`;
-    if (msg.id) {
-      div.setAttribute("data-msg-id", String(msg.id));
-    }
+    if (msg.id) div.setAttribute("data-msg-id", String(msg.id));
     const time = msg.sentAt ? new Date(msg.sentAt).toLocaleTimeString() : "";
 
     div.innerHTML = `
@@ -980,12 +1643,22 @@
   function appendSystem(container, text) {
     const empty = container.querySelector(".empty-messages");
     if (empty) empty.remove();
-
     const div = document.createElement("div");
     div.className = "msg System";
     div.textContent = text;
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
+  }
+
+  function starSvg(size, filled) {
+    const fill = filled ? "currentColor" : "none";
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+  }
+
+  function getInitials(name) {
+    const parts = String(name || "U").trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
   function groupName(id) {
@@ -1010,7 +1683,41 @@
      Event Bindings & Bootstrap
      ------------------------------------------------------------------------ */
   function bindEvents() {
-    el.refreshConvBtn.addEventListener("click", loadConversations);
+    // Auth Gate
+    el.tabLogin.addEventListener("click", () => switchAuthTab("login"));
+    el.tabRegister.addEventListener("click", () => switchAuthTab("register"));
+    el.loginForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      loginWithCredentials(el.loginEmail.value.trim(), el.loginPassword.value);
+    });
+    el.registerForm.addEventListener("submit", handleRegister);
+    el.demoButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const email = btn.getAttribute("data-demo-email");
+        const pass = btn.getAttribute("data-demo-pass");
+        el.loginEmail.value = email;
+        el.loginPassword.value = pass;
+        loginWithCredentials(email, pass);
+      });
+    });
+    el.logoutBtn.addEventListener("click", () => handleLogout(true));
+
+    // Admin Mode & Overview
+    el.adminModeMonitor.addEventListener("click", () => setAdminMode("monitor"));
+    el.adminModeSandbox.addEventListener("click", () => setAdminMode("sandbox"));
+    el.refreshOverviewBtn.addEventListener("click", loadAdminOverview);
+
+    // Agent Telemetry Drawer Toggle
+    el.toggleTelemetryBtn.addEventListener("click", async () => {
+      state.agentTelemetryOpen = !state.agentTelemetryOpen;
+      el.telemetryCard.classList.toggle("hidden", !state.agentTelemetryOpen);
+      if (state.agentTelemetryOpen && state.selectedConvId) {
+        await loadTelemetry();
+      }
+    });
+
+    // Queue & Chat
+    el.refreshConvBtn.addEventListener("click", () => loadConversations({ autoSelect: false }));
     el.createConvForm.addEventListener("submit", createConversation);
     el.custComposer.addEventListener("submit", (e) => sendAs("Customer", e));
     el.agentComposer.addEventListener("submit", (e) => sendAs("Agent", e));
@@ -1020,41 +1727,52 @@
       await Promise.all([loadTelemetry(), reconcilePersistedMessages()]);
     });
 
-    el.custInput.addEventListener("input", () => {
-      notifyTyping("Customer", el.custInput.value.trim().length > 0);
-    });
+    // Typing Indicators
+    el.custInput.addEventListener("input", () => notifyTyping("Customer", el.custInput.value.trim().length > 0));
     el.custInput.addEventListener("blur", () => notifyTyping("Customer", false));
-
-    el.agentInput.addEventListener("input", () => {
-      notifyTyping("Agent", el.agentInput.value.trim().length > 0);
-    });
+    el.agentInput.addEventListener("input", () => notifyTyping("Agent", el.agentInput.value.trim().length > 0));
     el.agentInput.addEventListener("blur", () => notifyTyping("Agent", false));
 
+    // Quick Replies
+    el.quickChips.forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const text = chip.getAttribute("data-reply") || "";
+        if (!text || el.agentInput.disabled) return;
+        el.agentInput.value = text;
+        el.agentInput.focus();
+        notifyTyping("Agent", true);
+      });
+    });
+
+    // CSAT Star Picker
+    el.csatStarBtns.forEach((btn) => {
+      const val = Number(btn.getAttribute("data-star"));
+      btn.addEventListener("mouseenter", () => updateCsatStarsVisual(val));
+      btn.addEventListener("mouseleave", () => updateCsatStarsVisual(0));
+      btn.addEventListener("click", () => {
+        state.csatRating = val;
+        updateCsatStarsVisual(0);
+      });
+    });
+    el.csatSubmitBtn.addEventListener("click", submitCsatRating);
+
+    // Copy Pills
     el.globalHubPill.addEventListener("click", () => {
       copyWithFeedback(el.globalHubPill, `${window.location.origin}/hubs/chat`, "SignalR Hub URL");
     });
-
     el.copyConvIdBtn.addEventListener("click", () => {
-      if (!state.selectedConvId) return;
-      copyWithFeedback(el.copyConvIdBtn, state.selectedConvId, "Conversation ID");
+      if (state.selectedConvId) copyWithFeedback(el.copyConvIdBtn, state.selectedConvId, "Conversation ID");
     });
-
+    el.agentCopyConvIdBtn.addEventListener("click", () => {
+      if (state.selectedConvId) copyWithFeedback(el.agentCopyConvIdBtn, state.selectedConvId, "Conversation ID");
+    });
     el.copySummaryRouteBtn.addEventListener("click", () => {
       const id = state.selectedConvId || "{id}";
       copyWithFeedback(el.copySummaryRouteBtn, `${window.location.origin}/conversations/${id}/summary`, "Summary Endpoint");
     });
-
     el.copyEventsRouteBtn.addEventListener("click", () => {
       const id = state.selectedConvId || "{id}";
       copyWithFeedback(el.copyEventsRouteBtn, `${window.location.origin}/conversations/${id}/events`, "Events Endpoint");
-    });
-
-    el.filterButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.statusFilter = btn.getAttribute("data-status") || "";
-        el.filterButtons.forEach((b) => b.classList.toggle("active", b === btn));
-        loadConversations();
-      });
     });
   }
 
@@ -1062,8 +1780,6 @@
     initAppearanceControls();
     initCardSpotlights();
     bindEvents();
-    syncSelectedUi();
-    await initHubs();
-    await loadConversations();
+    await tryRestoreSession();
   });
 })();

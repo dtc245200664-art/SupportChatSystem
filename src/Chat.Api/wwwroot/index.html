@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light" data-accent="indigo" data-fx="full">
+<html lang="vi" data-theme="light" data-accent="indigo" data-fx="full">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SupportChatSystem — Realtime Console</title>
+  <title>SupportChatSystem — Enterprise Support Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -51,13 +51,13 @@
           </span>
           <div class="brand-text">
             <span class="brand-name">SupportChatSystem</span>
-            <span class="brand-tag">DE TAI 16</span>
+            <span class="brand-tag">ENTERPRISE</span>
           </div>
         </div>
 
-        <div class="nav-divider" aria-hidden="true"></div>
+        <div class="nav-divider hidden" id="navAuthDivider" aria-hidden="true"></div>
 
-        <button type="button" class="hub-pill copy-pill" id="globalHubPill" title="Click to copy SignalR Hub URL (/hubs/chat)" aria-label="Copy SignalR Hub URL">
+        <button type="button" class="hub-pill copy-pill hidden" id="globalHubPill" title="Click to copy SignalR Hub URL (/hubs/chat)" aria-label="Copy SignalR Hub URL">
           <span class="pulse-dot connecting" id="globalHubDot"></span>
           <span class="hub-label" id="globalHubText">Connecting /hubs/chat</span>
           <span class="copy-icon-wrap" aria-hidden="true">
@@ -72,11 +72,28 @@
       </div>
 
       <div class="nav-right">
+        <!-- Authenticated User Chip -->
+        <div class="nav-user-chip hidden" id="navUserChip">
+          <span class="user-avatar" id="navUserAvatar" aria-hidden="true">US</span>
+          <div class="user-meta">
+            <span class="user-name" id="navUserName">User</span>
+            <span class="role-badge mono" id="navUserRole">CUSTOMER</span>
+          </div>
+          <button type="button" class="btn-logout" id="logoutBtn" title="Đăng xuất" aria-label="Logout">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" x2="9" y1="12" y2="12"/>
+            </svg>
+            <span>Logout</span>
+          </button>
+        </div>
+
         <div class="fx-picker" role="group" aria-label="Visual effects intensity">
           <span class="fx-label mono">FX</span>
           <button type="button" class="fx-btn" data-fx-choice="full" title="Full visual effects">Full</button>
           <button type="button" class="fx-btn" data-fx-choice="subtle" title="Subtle visual effects">Subtle</button>
-          <button type="button" class="fx-btn" data-fx-choice="minimal" title="Minimal motion & effects">Minimal</button>
+          <button type="button" class="fx-btn" data-fx-choice="minimal" title="Minimal motion &amp; effects">Minimal</button>
         </div>
 
         <div class="accent-picker" role="group" aria-label="Accent color presets">
@@ -100,7 +117,7 @@
           </svg>
         </button>
 
-        <a class="nav-link-pill" href="http://localhost:15672" target="_blank" rel="noopener noreferrer">
+        <a class="nav-link-pill hidden" id="navRabbitLink" href="http://localhost:15672" target="_blank" rel="noopener noreferrer">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect width="18" height="18" x="3" y="3" rx="2"/>
             <path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>
@@ -114,11 +131,237 @@
     </nav>
   </header>
 
-  <main class="workspace">
-    <!-- Top 3-Column Console Grid -->
-    <div class="console-grid">
-      <!-- Column 1: Queue & Conversations -->
-      <section class="glass-card card-queue">
+  <!-- ======================================================================
+       Glassmorphic Auth Gate (Login / Register + Quick Demo Login)
+       ====================================================================== -->
+  <section class="auth-gate" id="authGate" aria-label="Authentication">
+    <div class="glass-card auth-card">
+      <div class="card-accent-bar bar-queue"></div>
+
+      <div class="auth-header">
+        <div class="auth-emblem" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <h1>Enterprise Support Portal</h1>
+        <p class="auth-subtitle">Hệ thống hỗ trợ khách hàng thời gian thực — SignalR · RabbitMQ · PostgreSQL</p>
+      </div>
+
+      <!-- Tab Switch: Đăng nhập / Đăng ký -->
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button type="button" class="auth-tab active" id="tabLogin" role="tab" aria-selected="true">Đăng nhập</button>
+        <button type="button" class="auth-tab" id="tabRegister" role="tab" aria-selected="false">Đăng ký</button>
+      </div>
+
+      <!-- Inline Auth Error Banner -->
+      <div class="auth-error hidden" id="authError" role="alert">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>
+        </svg>
+        <span id="authErrorText"></span>
+      </div>
+
+      <!-- Login Form -->
+      <form class="auth-form" id="loginForm">
+        <label class="field">
+          <span class="field-label">Email</span>
+          <input id="loginEmail" type="email" placeholder="name@company.vn" autocomplete="username" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Mật khẩu</span>
+          <input id="loginPassword" type="password" placeholder="Nhập mật khẩu..." autocomplete="current-password" required />
+        </label>
+        <div class="orbit-wrap">
+          <button type="submit" class="btn-primary btn-full" id="loginSubmitBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+              <polyline points="10 17 15 12 10 7"/>
+              <line x1="15" x2="3" y1="12" y2="12"/>
+            </svg>
+            <span>Đăng nhập vào Portal</span>
+          </button>
+        </div>
+      </form>
+
+      <!-- Register Form (Customer Self-Registration) -->
+      <form class="auth-form hidden" id="registerForm">
+        <label class="field">
+          <span class="field-label">Họ và tên</span>
+          <input id="regFullName" type="text" placeholder="Nguyen Van B" autocomplete="name" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Email</span>
+          <input id="regEmail" type="email" placeholder="khachhang@gmail.com" autocomplete="email" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Mật khẩu (tối thiểu 6 ký tự)</span>
+          <input id="regPassword" type="password" placeholder="Tạo mật khẩu..." autocomplete="new-password" minlength="6" required />
+        </label>
+        <div class="orbit-wrap">
+          <button type="submit" class="btn-primary btn-full" id="registerSubmitBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>
+            </svg>
+            <span>Tạo tài khoản Khách hàng</span>
+          </button>
+        </div>
+      </form>
+
+      <!-- Quick Demo Login -->
+      <div class="demo-section">
+        <div class="demo-divider">
+          <span class="mono">QUICK DEMO LOGIN (1-CLICK)</span>
+        </div>
+        <div class="demo-grid">
+          <button type="button" class="demo-pill" data-demo-email="khachhang@gmail.com" data-demo-pass="Customer@123">
+            <span class="demo-icon icon-customer" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+              </svg>
+            </span>
+            <span class="demo-info">
+              <span class="demo-title">Customer</span>
+              <span class="demo-sub mono">Nguyen Van A</span>
+            </span>
+            <span class="role-badge role-customer mono">CUSTOMER</span>
+          </button>
+
+          <button type="button" class="demo-pill" data-demo-email="lan.agent@support.vn" data-demo-pass="Agent@123">
+            <span class="demo-icon icon-agent" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+              </svg>
+            </span>
+            <span class="demo-info">
+              <span class="demo-title">Agent (Lan)</span>
+              <span class="demo-sub mono">Orders &amp; Billing</span>
+            </span>
+            <span class="role-badge role-agent mono">AGENT</span>
+          </button>
+
+          <button type="button" class="demo-pill" data-demo-email="minh.agent@support.vn" data-demo-pass="Agent@123">
+            <span class="demo-icon icon-agent" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+              </svg>
+            </span>
+            <span class="demo-info">
+              <span class="demo-title">Agent (Minh)</span>
+              <span class="demo-sub mono">Technical Support</span>
+            </span>
+            <span class="role-badge role-agent mono">AGENT</span>
+          </button>
+
+          <button type="button" class="demo-pill" data-demo-email="admin@support.vn" data-demo-pass="Admin@123">
+            <span class="demo-icon icon-admin" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+            </span>
+            <span class="demo-info">
+              <span class="demo-title">Admin</span>
+              <span class="demo-sub mono">Operations &amp; Sandbox</span>
+            </span>
+            <span class="role-badge role-admin mono">ADMIN</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       Authenticated Enterprise Workspace
+       ====================================================================== -->
+  <main class="workspace hidden" id="appShell">
+
+    <!-- Admin Company Overview KPI Strip + Agents List + Mode Switch -->
+    <section class="glass-card admin-overview-card hidden" id="adminOverviewSection">
+      <div class="card-accent-bar bar-admin"></div>
+      <div class="overview-top">
+        <div class="card-title-group">
+          <span class="card-icon icon-admin" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/>
+            </svg>
+          </span>
+          <div>
+            <h2>Company Operations Overview</h2>
+            <span class="card-subtitle mono">GET /stats/overview · GET /auth/agents</span>
+          </div>
+        </div>
+
+        <div class="overview-controls">
+          <div class="mode-switch" role="group" aria-label="Admin workspace mode">
+            <button type="button" class="mode-btn active" id="adminModeMonitor">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>
+              </svg>
+              <span>Admin Monitor</span>
+            </button>
+            <button type="button" class="mode-btn" id="adminModeSandbox">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2"/><line x1="12" x2="12" y1="3" y2="21"/>
+              </svg>
+              <span>Dual-View Live Sandbox</span>
+            </button>
+          </div>
+          <button type="button" class="btn-ghost btn-icon" id="refreshOverviewBtn" title="Refresh overview stats" aria-label="Refresh overview">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 6 Enterprise KPIs -->
+      <div class="overview-kpi-grid">
+        <div class="overview-kpi">
+          <span class="ov-label mono">Waiting</span>
+          <span class="ov-value ov-waiting mono" id="ovWaiting">--</span>
+        </div>
+        <div class="overview-kpi">
+          <span class="ov-label mono">Active</span>
+          <span class="ov-value ov-active mono" id="ovActive">--</span>
+        </div>
+        <div class="overview-kpi">
+          <span class="ov-label mono">Closed</span>
+          <span class="ov-value ov-closed mono" id="ovClosed">--</span>
+        </div>
+        <div class="overview-kpi">
+          <span class="ov-label mono">Total Messages</span>
+          <span class="ov-value mono" id="ovMessages">--</span>
+        </div>
+        <div class="overview-kpi">
+          <span class="ov-label mono">Avg First Response</span>
+          <span class="ov-value mono" id="ovAvgResponse">--</span>
+        </div>
+        <div class="overview-kpi">
+          <span class="ov-label mono">Avg CSAT Rating</span>
+          <span class="ov-value ov-rating mono" id="ovAvgRating">--</span>
+        </div>
+      </div>
+
+      <!-- Agents Directory Strip -->
+      <div class="agents-strip-wrap">
+        <div class="agents-strip-head">
+          <span class="mono">SUPPORT TEAM ROSTER</span>
+          <span class="mono" id="ovOnlineAgentsLabel">Online hub connections: --</span>
+        </div>
+        <div class="agents-strip" id="agentsStrip"></div>
+      </div>
+    </section>
+
+    <!-- Main Role-Adaptive Console Grid -->
+    <div class="console-grid" id="consoleGrid">
+
+      <!-- Column 1: Queue / My Support Tickets -->
+      <section class="glass-card card-queue" id="cardQueue">
         <div class="card-accent-bar bar-queue"></div>
         <div class="card-header">
           <div class="card-title-group">
@@ -129,8 +372,8 @@
               </svg>
             </span>
             <div>
-              <h2>Queue &amp; Conversations</h2>
-              <span class="card-subtitle mono">GET /conversations</span>
+              <h2 id="queueTitle">Queue &amp; Conversations</h2>
+              <span class="card-subtitle mono" id="queueSubtitle">GET /conversations</span>
             </div>
           </div>
           <div class="card-header-actions">
@@ -144,36 +387,53 @@
           </div>
         </div>
 
-        <!-- Status Filter Pills -->
-        <div class="filter-bar" role="tablist" aria-label="Filter conversations by status">
-          <button type="button" class="filter-pill active" data-status="">All</button>
-          <button type="button" class="filter-pill" data-status="Waiting">Waiting</button>
-          <button type="button" class="filter-pill" data-status="Active">Active</button>
-          <button type="button" class="filter-pill" data-status="Closed">Closed</button>
-        </div>
+        <!-- Dynamic Filter Pills (populated per role) -->
+        <div class="filter-bar" id="filterBar" role="tablist" aria-label="Filter conversations"></div>
 
-        <!-- Create Conversation Form -->
+        <!-- Create Ticket / Conversation Form -->
         <form class="create-form" id="createConvForm">
-          <div class="form-row-2">
+          <div class="form-row-2 hidden" id="sandboxCustIdentityRow">
             <label class="field">
               <span class="field-label">Customer ID</span>
-              <input id="custId" type="text" value="CUS01" placeholder="CUS01" required />
+              <input id="custId" type="text" value="CUS01" placeholder="CUS01" />
             </label>
             <label class="field">
               <span class="field-label">Customer Name</span>
-              <input id="custName" type="text" value="Nguyen Van A" placeholder="Full name" required />
+              <input id="custName" type="text" value="Nguyen Van A" placeholder="Full name" />
             </label>
           </div>
+
           <label class="field">
-            <span class="field-label">Subject</span>
-            <input id="subject" type="text" value="Ho tro don hang" placeholder="Issue summary" />
+            <span class="field-label">Tiêu đề yêu cầu (Subject)</span>
+            <input id="subject" type="text" placeholder="Ví dụ: Hỗ trợ kiểm tra đơn hàng #DH-2026" required />
           </label>
+
+          <div class="form-row-2">
+            <label class="field">
+              <span class="field-label">Danh mục (Category)</span>
+              <select id="ticketCategory">
+                <option value="Đơn hàng">Đơn hàng</option>
+                <option value="Thanh toán">Thanh toán</option>
+                <option value="Kỹ thuật">Kỹ thuật</option>
+                <option value="Khác">Khác</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Độ ưu tiên (Priority)</span>
+              <select id="ticketPriority">
+                <option value="Normal" selected>Normal</option>
+                <option value="High">High</option>
+                <option value="Urgent">Urgent</option>
+              </select>
+            </label>
+          </div>
+
           <div class="orbit-wrap">
             <button type="submit" class="btn-primary btn-full" id="createConvBtn">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 5v14"/><path d="M5 12h14"/>
               </svg>
-              <span>Create Conversation</span>
+              <span id="createConvBtnLabel">Tạo yêu cầu hỗ trợ</span>
             </button>
           </div>
         </form>
@@ -182,8 +442,8 @@
         <div class="conv-list" id="convList" aria-live="polite"></div>
       </section>
 
-      <!-- Column 2: Customer Client -->
-      <section class="glass-card card-customer">
+      <!-- Column 2: Customer Chat Pane -->
+      <section class="glass-card card-customer" id="cardCustomer">
         <div class="card-accent-bar bar-customer"></div>
         <div class="card-header">
           <div class="card-title-group">
@@ -194,7 +454,7 @@
               </svg>
             </span>
             <div>
-              <h2>Customer Client</h2>
+              <h2 id="custPaneTitle">Live Support Chat</h2>
               <span class="card-subtitle mono" id="custGroupTag">group: none</span>
             </div>
           </div>
@@ -202,7 +462,13 @@
         </div>
 
         <div class="session-strip" id="custSessionStrip">
-          <span class="session-strip-text">Select or create a conversation to connect.</span>
+          <div class="session-strip-left">
+            <span class="session-strip-text" id="custSessionText">Chọn hoặc tạo một yêu cầu hỗ trợ để kết nối.</span>
+            <div class="ticket-badges hidden" id="custTicketBadges">
+              <span class="meta-chip" id="custCatChip">General</span>
+              <span class="priority-pill Normal" id="custPriChip">Normal</span>
+            </div>
+          </div>
           <div class="session-strip-right">
             <button type="button" class="copy-id-pill copy-pill hidden mono" id="copyConvIdBtn" title="Copy full Conversation ID">
               <span id="copyConvIdText">{id}</span>
@@ -224,7 +490,7 @@
             <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
-          <span>Conversation is closed. Messaging is disabled for this session.</span>
+          <span>Phiên hỗ trợ đã đóng. Bạn có thể đánh giá chất lượng phục vụ bên dưới.</span>
         </div>
 
         <div class="messages-viewport" id="custMessages" aria-live="polite">
@@ -232,7 +498,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
             </svg>
-            <span>No active session selected</span>
+            <span>Chưa chọn phiên hỗ trợ nào</span>
           </div>
         </div>
 
@@ -241,8 +507,47 @@
           <span class="typing-text" id="custTypingText"></span>
         </div>
 
+        <!-- CSAT Rating Card (Auto-shown when ticket is Closed) -->
+        <div class="csat-card hidden" id="csatCard">
+          <div class="csat-header">
+            <span class="csat-title">Đánh giá chất lượng hỗ trợ (CSAT)</span>
+            <span class="csat-status mono" id="csatStatusLabel">Chưa đánh giá</span>
+          </div>
+
+          <div id="csatFormWrap">
+            <div class="star-picker" id="csatStars" role="radiogroup" aria-label="Chọn số sao từ 1 đến 5">
+              <button type="button" class="star-btn" data-star="1" aria-label="1 sao">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </button>
+              <button type="button" class="star-btn" data-star="2" aria-label="2 sao">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </button>
+              <button type="button" class="star-btn" data-star="3" aria-label="3 sao">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </button>
+              <button type="button" class="star-btn" data-star="4" aria-label="4 sao">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </button>
+              <button type="button" class="star-btn" data-star="5" aria-label="5 sao">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </button>
+            </div>
+            <div class="csat-submit-row">
+              <input id="csatComment" type="text" placeholder="Nhận xét thêm (không bắt buộc)..." maxlength="500" />
+              <button type="button" class="btn-primary" id="csatSubmitBtn" disabled>
+                <span>Gửi đánh giá</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="csat-submitted hidden" id="csatSubmittedView">
+            <div class="csat-stars-readonly" id="csatReadonlyStars"></div>
+            <p class="csat-comment-readonly" id="csatReadonlyComment"></p>
+          </div>
+        </div>
+
         <form class="composer" id="custComposer">
-          <input id="custInput" type="text" placeholder="Type customer message..." autocomplete="off" disabled />
+          <input id="custInput" type="text" placeholder="Nhập tin nhắn gửi tư vấn viên..." autocomplete="off" disabled />
           <button type="submit" class="btn-primary btn-send" id="custSendBtn" disabled>
             <span>Send</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -252,8 +557,8 @@
         </form>
       </section>
 
-      <!-- Column 3: Agent Client -->
-      <section class="glass-card card-agent">
+      <!-- Column 3: Agent Workspace / Client -->
+      <section class="glass-card card-agent" id="cardAgent">
         <div class="card-accent-bar bar-agent"></div>
         <div class="card-header">
           <div class="card-title-group">
@@ -264,29 +569,67 @@
               </svg>
             </span>
             <div>
-              <h2>Agent Client</h2>
+              <h2 id="agentPaneTitle">Agent Workspace</h2>
               <span class="card-subtitle mono" id="agentGroupTag">group: none</span>
             </div>
           </div>
-          <span class="conn-badge disconnected mono" id="agentHubState">disconnected</span>
+          <div class="card-header-actions">
+            <button type="button" class="btn-ghost btn-sm hidden" id="toggleTelemetryBtn" title="Toggle Telemetry Drawer">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>
+              </svg>
+              <span>Telemetry</span>
+            </button>
+            <span class="conn-badge disconnected mono" id="agentHubState">disconnected</span>
+          </div>
         </div>
 
-        <div class="agent-controls">
-          <input id="agentId" type="text" value="AGT01" placeholder="Agent ID" aria-label="Agent ID" />
-          <input id="agentName" type="text" value="Tu van vien Lan" placeholder="Agent Name" aria-label="Agent Name" />
-          <button type="button" class="btn-secondary" id="agentJoinBtn" disabled>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>
-            </svg>
-            <span>Join</span>
-          </button>
-          <button type="button" class="btn-danger" id="closeConvBtn" disabled>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>
-            </svg>
-            <span>Close</span>
-          </button>
+        <!-- Customer / Ticket Metadata Bar -->
+        <div class="ticket-meta-bar" id="agentTicketMeta">
+          <div class="ticket-meta-primary">
+            <span class="ticket-meta-customer" id="agentMetaCustomer">Chưa chọn yêu cầu</span>
+            <span class="ticket-meta-subject" id="agentMetaSubject">Chọn một phiên từ hàng đợi bên trái để tiếp nhận và phản hồi.</span>
+          </div>
+          <div class="ticket-meta-chips" id="agentMetaChips">
+            <span class="meta-chip hidden" id="agentMetaCat">General</span>
+            <span class="priority-pill Normal hidden" id="agentMetaPri">Normal</span>
+            <span class="csat-mini-badge hidden" id="agentMetaRating"></span>
+            <button type="button" class="copy-id-pill copy-pill hidden mono" id="agentCopyConvIdBtn" title="Copy full Conversation ID">
+              <span id="agentCopyConvIdText">{id}</span>
+              <span class="copy-icon-wrap" aria-hidden="true">
+                <svg class="icon-copy" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                <svg class="icon-check" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+              </span>
+            </button>
+            <span class="status-pill hidden" id="agentStatusPill"></span>
+          </div>
+        </div>
+
+        <!-- Agent Action Controls -->
+        <div class="agent-controls" id="agentControlsBar">
+          <div class="sandbox-agent-inputs hidden" id="sandboxAgentInputs">
+            <input id="agentId" type="text" value="lan.agent@support.vn" placeholder="Agent ID" aria-label="Agent ID" />
+            <input id="agentName" type="text" value="Tu van vien Lan" placeholder="Agent Name" aria-label="Agent Name" />
+          </div>
+          <div class="agent-action-buttons">
+            <button type="button" class="btn-secondary" id="agentJoinBtn" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>
+              </svg>
+              <span>Claim / Join</span>
+            </button>
+            <button type="button" class="btn-danger" id="closeConvBtn" disabled>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>
+              </svg>
+              <span>Close Ticket</span>
+            </button>
+          </div>
         </div>
 
         <div class="closed-banner hidden" id="agentClosedBanner">
@@ -311,8 +654,19 @@
           <span class="typing-text" id="agentTypingText"></span>
         </div>
 
+        <!-- Quick Replies Chips (Canned Responses) -->
+        <div class="quick-replies" id="quickRepliesBar" aria-label="Quick replies">
+          <span class="quick-replies-label mono">QUICK REPLIES</span>
+          <div class="quick-replies-list">
+            <button type="button" class="quick-chip" data-reply="Xin chào! Tôi có thể hỗ trợ gì cho anh/chị hôm nay?">Chào hỏi</button>
+            <button type="button" class="quick-chip" data-reply="Cảm ơn anh/chị đã cung cấp thông tin. Tôi đang kiểm tra trên hệ thống, vui lòng đợi trong giây lát.">Đang kiểm tra</button>
+            <button type="button" class="quick-chip" data-reply="Yêu cầu của anh/chị đã được xử lý hoàn tất. Anh/chị vui lòng kiểm tra lại giúp tôi nhé!">Đã xử lý</button>
+            <button type="button" class="quick-chip" data-reply="Cảm ơn anh/chị đã liên hệ SupportChatSystem. Tôi xin phép đóng phiên hỗ trợ tại đây, chúc anh/chị một ngày tốt lành!">Kết thúc phiên</button>
+          </div>
+        </div>
+
         <form class="composer" id="agentComposer">
-          <input id="agentInput" type="text" placeholder="Type agent reply..." autocomplete="off" disabled />
+          <input id="agentInput" type="text" placeholder="Nhập phản hồi tư vấn viên..." autocomplete="off" disabled />
           <button type="submit" class="btn-primary btn-send" id="agentSendBtn" disabled>
             <span>Send</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -324,7 +678,7 @@
     </div>
 
     <!-- Bottom Telemetry Panel (v2router dark terminal card aesthetic) -->
-    <section class="telemetry-card">
+    <section class="telemetry-card hidden" id="telemetryCard">
       <div class="card-accent-bar bar-telemetry"></div>
       <div class="telemetry-header">
         <div class="telemetry-title-wrap">
@@ -400,7 +754,7 @@
       <!-- RabbitMQ HistoryWorker Audit Stream -->
       <div class="audit-stream-wrap">
         <div class="audit-stream-head mono">
-          <span>RABBITMQ -> HISTORY WORKER AUDIT STREAM (PostgreSQL)</span>
+          <span>RABBITMQ -&gt; HISTORY WORKER AUDIT STREAM (PostgreSQL)</span>
           <span id="eventCountLabel">0 events</span>
         </div>
         <div class="audit-stream" id="auditStream">
