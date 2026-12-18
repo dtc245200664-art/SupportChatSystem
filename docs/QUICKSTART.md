@@ -20,3 +20,4 @@
 ## Health Check
 - API Health: `GET http://localhost:5050/health`
 
+<!-- Quickstart verified -->
