@@ -327,9 +327,9 @@
       buttonEl.classList.add("copied");
       clearTimeout(buttonEl._copyTimer);
       buttonEl._copyTimer = setTimeout(() => buttonEl.classList.remove("copied"), 1500);
-      showToast("Copied", `${label}: ${text}`, "success");
+      showToast("Đã sao chép", `${label}: ${text}`, "success");
     } catch (err) {
-      showToast("Copy Failed", err.message || "Clipboard access denied.", "error");
+      showToast("Sao chép thất bại", err.message || "Không thể truy cập bộ nhớ tạm.", "error");
     }
   }
 
@@ -541,7 +541,7 @@
     el.navUserAvatar.textContent = getInitials(state.user.fullName);
     el.navUserName.textContent = state.user.fullName;
     const roleLower = String(state.user.role || "Customer").toLowerCase();
-    el.navUserRole.textContent = String(state.user.role || "CUSTOMER").toUpperCase();
+    el.navUserRole.textContent = roleLabelVi(state.user.role);
     el.navUserRole.className = `role-badge role-${roleLower} mono`;
 
     // API Docs & RabbitMQ links only for Agent/Admin
@@ -606,29 +606,29 @@
 
     // Queue Card
     if (cust) {
-      el.queueTitle.textContent = "My Support Tickets";
+      el.queueTitle.textContent = "Yêu Cầu Hỗ Trợ Của Tôi";
       el.queueSubtitle.textContent = "GET /conversations?mine=true";
       el.createConvForm.classList.remove("hidden");
       el.sandboxCustIdentityRow.classList.add("hidden");
       el.createConvBtnLabel.textContent = "Tạo yêu cầu hỗ trợ";
     } else if (agent) {
-      el.queueTitle.textContent = "Support Queue";
+      el.queueTitle.textContent = "Hàng Đợi Hỗ Trợ";
       el.queueSubtitle.textContent = "GET /conversations";
       el.createConvForm.classList.add("hidden");
     } else {
-      el.queueTitle.textContent = sandbox ? "Sandbox Queue" : "All Conversations";
+      el.queueTitle.textContent = sandbox ? "Hàng Đợi Demo" : "Tất Cả Hội Thoại";
       el.queueSubtitle.textContent = "GET /conversations";
       el.createConvForm.classList.toggle("hidden", !sandbox);
       el.sandboxCustIdentityRow.classList.toggle("hidden", !sandbox);
-      el.createConvBtnLabel.textContent = "Create Sandbox Ticket";
+      el.createConvBtnLabel.textContent = "Tạo phiên thử nghiệm";
     }
 
     // Customer & Agent Cards visibility
     el.cardCustomer.classList.toggle("hidden", !(cust || sandbox));
     el.cardAgent.classList.toggle("hidden", cust);
 
-    el.custPaneTitle.textContent = sandbox ? "Customer Client (Sandbox)" : "Live Support Chat";
-    el.agentPaneTitle.textContent = sandbox ? "Agent Client (Sandbox)" : (admin ? "Admin Monitor & Reply" : "Agent Workspace");
+    el.custPaneTitle.textContent = sandbox ? "Khung Khách Hàng (Demo)" : "Hỗ Trợ Trực Tuyến";
+    el.agentPaneTitle.textContent = sandbox ? "Khung Tư Vấn Viên (Demo)" : (admin ? "Giám Sát & Phản Hồi Quản Trị" : "Không Gian Tư Vấn Viên");
 
     // Sandbox agent inputs vs auto-authenticated agent
     el.sandboxAgentInputs.classList.toggle("hidden", !sandbox);
@@ -648,16 +648,16 @@
     el.filterBar.innerHTML = "";
     const tabs = isAgentRole()
       ? [
-          { value: "", label: "All" },
-          { value: "Waiting", label: "Waiting Queue" },
-          { value: "MyActive", label: "My Active" },
-          { value: "Closed", label: "Closed" }
+          { value: "", label: "Tất cả" },
+          { value: "Waiting", label: "Đang chờ" },
+          { value: "MyActive", label: "Đang phụ trách" },
+          { value: "Closed", label: "Đã đóng" }
         ]
       : [
-          { value: "", label: "All" },
-          { value: "Waiting", label: "Waiting" },
-          { value: "Active", label: "Active" },
-          { value: "Closed", label: "Closed" }
+          { value: "", label: "Tất cả" },
+          { value: "Waiting", label: "Chờ tiếp nhận" },
+          { value: "Active", label: "Đang hỗ trợ" },
+          { value: "Closed", label: "Đã đóng" }
         ];
 
     tabs.forEach((t) => {
@@ -715,7 +715,7 @@
         el.ovAvgRating.innerHTML = s.averageRating !== null && s.averageRating !== undefined
           ? `${Number(s.averageRating).toFixed(2)} ${starSvg(14, true)}`
           : "--";
-        el.ovOnlineAgentsLabel.textContent = `Online hub connections: ${s.onlineAgents ?? 0}`;
+        el.ovOnlineAgentsLabel.textContent = `Kết nối Hub trực tuyến: ${s.onlineAgents ?? 0}`;
       }
 
       if (agentsRes.ok) {
@@ -725,7 +725,7 @@
         populateTransferAgents();
       }
     } catch (err) {
-      showToast("Overview Error", err.message, "error");
+      showToast("Lỗi tải tổng quan", err.message, "error");
     }
   }
 
@@ -747,7 +747,7 @@
     const select = el.transferAgentSelect;
     if (!select) return;
     const prevValue = select.value;
-    select.innerHTML = `<option value="">Select target agent...</option>`;
+    select.innerHTML = `<option value="">Chọn tư vấn viên nhận phiên...</option>`;
     const currentAgentId = state.selectedConversation && state.selectedConversation.agentId
       ? String(state.selectedConversation.agentId).toLowerCase()
       : "";
@@ -759,7 +759,7 @@
       opt.setAttribute("data-agent-name", a.fullName || val);
       const isCurrent = currentAgentId && (String(a.email || "").toLowerCase() === currentAgentId || String(a.id || "").toLowerCase() === currentAgentId);
       const dept = a.department ? ` — ${a.department}` : "";
-      opt.textContent = `${a.fullName}${dept}${isCurrent ? " (current)" : ""}`;
+      opt.textContent = `${a.fullName}${dept}${isCurrent ? " (hiện tại)" : ""}`;
       select.appendChild(opt);
     });
 
@@ -808,7 +808,7 @@
     const department = el.newAgentDepartment.value.trim() || null;
 
     if (!fullName || !email || password.length < 6) {
-      showAddAgentError("Full name, valid email, and password (>= 6 characters) are required.");
+      showAddAgentError("Vui lòng nhập họ tên, email hợp lệ và mật khẩu tối thiểu 6 ký tự.");
       return;
     }
 
@@ -821,18 +821,18 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = data.message || `Failed to create agent (HTTP ${res.status}).`;
+        const msg = data.message || `Tạo nhân viên thất bại (HTTP ${res.status}).`;
         showAddAgentError(msg);
-        showToast("Create Agent Failed", msg, "error");
+        showToast("Tạo nhân viên thất bại", msg, "error");
         return;
       }
       el.addAgentForm.reset();
       toggleAddAgentPanel(false);
-      showToast("Agent Created", `${data.fullName} (${data.email}) added to Support Team.`, "success");
+      showToast("Đã tạo nhân viên mới", `${data.fullName} (${data.email}) đã được thêm vào đội ngũ hỗ trợ.`, "success");
       await loadAdminOverview();
     } catch (err) {
-      showAddAgentError(err.message || "Network error while creating agent.");
-      showToast("Network Error", err.message, "error");
+      showAddAgentError(err.message || "Lỗi kết nối khi tạo nhân viên.");
+      showToast("Lỗi mạng", err.message, "error");
     } finally {
       el.addAgentSubmitBtn.disabled = false;
     }
@@ -841,7 +841,7 @@
   function renderAgentsStrip(agents) {
     el.agentsStrip.innerHTML = "";
     if (agents.length === 0) {
-      el.agentsStrip.innerHTML = `<span class="agent-chip-dept mono">No agents registered.</span>`;
+      el.agentsStrip.innerHTML = `<span class="agent-chip-dept mono">Chưa có nhân viên nào.</span>`;
       return;
     }
     agents.forEach((a) => {
@@ -854,8 +854,8 @@
           <div class="agent-chip-name">${escapeHtml(a.fullName)}</div>
           <div class="agent-chip-dept">${escapeHtml(a.department || a.email)}</div>
         </div>
-        <span class="role-badge role-${roleClass} mono">${escapeHtml(a.role)}</span>
-        <span class="agent-chip-load" title="Active conversations">${a.activeConversationCount} active</span>
+        <span class="role-badge role-${roleClass} mono">${escapeHtml(roleLabelVi(a.role))}</span>
+        <span class="agent-chip-load" title="Số phiên đang phụ trách">${a.activeConversationCount} phiên</span>
       `;
       el.agentsStrip.appendChild(chip);
     });
@@ -879,7 +879,12 @@
   }
 
   function setBadge(target, stateStr) {
-    target.textContent = stateStr;
+    const labelMap = {
+      connected: "đã kết nối",
+      reconnecting: "đang kết nối lại",
+      disconnected: "ngắt kết nối"
+    };
+    target.textContent = labelMap[stateStr] || stateStr;
     target.className = `conn-badge ${stateStr} mono`;
   }
 
@@ -899,13 +904,13 @@
 
     if (activeStates.length > 0 && activeStates.every((s) => s === "connected")) {
       el.globalHubDot.className = "pulse-dot";
-      el.globalHubText.textContent = "Hub Connected (/hubs/chat)";
+      el.globalHubText.textContent = "Đã kết nối Hub (/hubs/chat)";
     } else if (activeStates.some((s) => s === "reconnecting")) {
       el.globalHubDot.className = "pulse-dot connecting";
-      el.globalHubText.textContent = "Reconnecting /hubs/chat";
+      el.globalHubText.textContent = "Đang kết nối lại /hubs/chat";
     } else {
       el.globalHubDot.className = "pulse-dot disconnected";
-      el.globalHubText.textContent = "Hub Disconnected";
+      el.globalHubText.textContent = "Mất kết nối Hub";
     }
   }
 
@@ -1279,9 +1284,9 @@
       item.style.setProperty("--stagger-idx", String(Math.min(idx, 10)));
       item.addEventListener("click", () => selectConversation(c.id));
 
-      const agentMeta = c.agentName ? `<span>agent: ${escapeHtml(c.agentName)}</span>` : `<span>unassigned</span>`;
+      const agentMeta = c.agentName ? `<span>TVV: ${escapeHtml(c.agentName)}</span>` : `<span>chưa nhận</span>`;
       const subjectText = c.subject ? escapeHtml(c.subject) : "Không có tiêu đề";
-      const category = c.category || "General";
+      const category = c.category === "General" ? "Chung" : (c.category || "Chung");
       const priority = c.priority || "Normal";
       const ratingBadge = c.rating
         ? `<span class="csat-mini-badge">${c.rating} ${starSvg(10, true)}</span>`
@@ -1290,17 +1295,17 @@
       item.innerHTML = `
         <div class="conv-top">
           <span class="conv-name">${escapeHtml(c.customerName)}</span>
-          <span class="status-pill ${escapeHtml(c.status)}">${escapeHtml(c.status)}</span>
+          <span class="status-pill ${escapeHtml(c.status)}">${escapeHtml(statusLabelVi(c.status))}</span>
         </div>
         <div class="conv-subject">${subjectText}</div>
         <div class="ticket-badges">
           <span class="meta-chip">${escapeHtml(category)}</span>
-          <span class="priority-pill ${escapeHtml(priority)}">${escapeHtml(priority)}</span>
+          <span class="priority-pill ${escapeHtml(priority)}">${escapeHtml(priorityLabelVi(priority))}</span>
           ${ratingBadge}
         </div>
         <div class="conv-meta">
           <span>${shortId(c.id)}</span>
-          <span>msgs: ${c.messageCount}</span>
+          <span>tin: ${c.messageCount}</span>
           ${agentMeta}
         </div>
       `;
@@ -1385,7 +1390,7 @@
         if (version !== state.selectionVersion) return;
         if (history.length === 0) {
           appendSystem(el.custMessages, `Đã kết nối phòng ${groupName(id)}`);
-          appendSystem(el.agentMessages, `Connected to ${groupName(id)}`);
+          appendSystem(el.agentMessages, `Đã kết nối phòng ${groupName(id)}`);
         } else {
           for (const m of history) {
             appendMessage(el.custMessages, m, "Persisted");
@@ -1500,16 +1505,16 @@
         return;
       }
       state.selectedConversation = data;
-      appendSystem(el.agentMessages, `Ticket reopened by ${agent.name} (${data.status})`);
+      appendSystem(el.agentMessages, `Phiên đã được mở lại bởi ${agent.name} (${statusLabelVi(data.status)})`);
       if (isSandboxMode()) {
-        appendSystem(el.custMessages, `Phiên hỗ trợ đã được mở lại (${data.status})`);
+        appendSystem(el.custMessages, `Phiên hỗ trợ đã được mở lại (${statusLabelVi(data.status)})`);
       }
       syncSelectedUi();
-      showToast("Ticket Reopened", `Ticket ${shortId(id)} is now Active.`, "success");
+      showToast("Đã mở lại phiên", `Yêu cầu ${shortId(id)} đã chuyển về Đang hỗ trợ.`, "success");
       await loadConversations({ autoSelect: false });
       scheduleTelemetryRefresh();
     } catch (err) {
-      showToast("Reopen Error", err.message, "error");
+      showToast("Lỗi mở lại phiên", err.message, "error");
       syncSelectedUi();
     }
   }
@@ -1542,11 +1547,11 @@
       }
       state.selectedConversation = data;
       syncSelectedUi();
-      showToast("Ticket Transferred", `Assigned to ${data.agentName || targetAgentName}.`, "success");
+      showToast("Đã chuyển phiên", `Đã chuyển cho ${data.agentName || targetAgentName}.`, "success");
       await loadConversations({ autoSelect: false });
       scheduleTelemetryRefresh();
     } catch (err) {
-      showToast("Transfer Error", err.message, "error");
+      showToast("Lỗi chuyển phiên", err.message, "error");
       updateTransferButtonState();
     }
   }
@@ -1572,9 +1577,9 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast("Transcript Exported", `Downloaded ${a.download}`, "success");
+      showToast("Đã xuất biên bản", `Đã tải tệp ${a.download}`, "success");
     } catch (err) {
-      showToast("Export Error", err.message, "error");
+      showToast("Lỗi xuất biên bản", err.message, "error");
     } finally {
       syncSelectedUi();
     }
@@ -1614,12 +1619,12 @@
     el.notesList.innerHTML = "";
 
     if (!state.selectedConvId) {
-      el.notesList.innerHTML = `<div class="notes-empty mono">Select a conversation to view or add internal notes.</div>`;
+      el.notesList.innerHTML = `<div class="notes-empty mono">Chọn một phiên hỗ trợ để xem hoặc thêm ghi chú nội bộ.</div>`;
       return;
     }
 
     if (state.notes.length === 0) {
-      el.notesList.innerHTML = `<div class="notes-empty mono">No internal notes yet. Notes are visible only to Agents and Admins.</div>`;
+      el.notesList.innerHTML = `<div class="notes-empty mono">Chưa có ghi chú nội bộ nào. Ghi chú chỉ hiển thị với Tư vấn viên và Quản trị viên.</div>`;
       return;
     }
 
@@ -1665,9 +1670,9 @@
       el.noteInput.value = "";
       state.notes.push(data);
       renderNotesList();
-      showToast("Internal Note Added", "Saved to private team notes.", "success");
+      showToast("Đã lưu ghi chú", "Đã thêm vào ghi chú nội bộ của đội ngũ.", "success");
     } catch (err) {
-      showToast("Note Error", err.message, "error");
+      showToast("Lỗi lưu ghi chú", err.message, "error");
     } finally {
       el.noteSubmitBtn.disabled = !state.selectedConvId;
     }
@@ -1746,7 +1751,7 @@
   async function loadTelemetry() {
     if (!state.selectedConvId) return;
     const id = state.selectedConvId;
-    el.telemetrySyncLabel.textContent = "syncing...";
+    el.telemetrySyncLabel.textContent = "đang đồng bộ...";
 
     try {
       const [summaryRes, eventsRes] = await Promise.all([
@@ -1772,11 +1777,11 @@
         renderAuditEvents(Array.isArray(events) ? events : []);
       }
 
-      el.telemetrySyncLabel.textContent = `synced ${new Date().toLocaleTimeString()}`;
+      el.telemetrySyncLabel.textContent = `đồng bộ lúc ${new Date().toLocaleTimeString()}`;
     } catch (err) {
       if (state.selectedConvId === id) {
-        el.telemetrySyncLabel.textContent = "sync error";
-        showToast("Telemetry Sync Error", err.message, "error");
+        el.telemetrySyncLabel.textContent = "lỗi đồng bộ";
+        showToast("Lỗi đồng bộ dữ liệu", err.message, "error");
       }
     }
   }
@@ -1830,11 +1835,11 @@
   }
 
   function renderAuditEvents(events) {
-    el.eventCountLabel.textContent = `${events.length} event${events.length === 1 ? "" : "s"}`;
+    el.eventCountLabel.textContent = `${events.length} sự kiện`;
     el.auditStream.innerHTML = "";
 
     if (events.length === 0) {
-      el.auditStream.innerHTML = `<div class="audit-empty mono">No events persisted yet for this conversation.</div>`;
+      el.auditStream.innerHTML = `<div class="audit-empty mono">Chưa có sự kiện nào được lưu cho phiên này.</div>`;
       return;
     }
 
@@ -1876,7 +1881,7 @@
     const isClosed = hasSelection && conv.status === "Closed";
     const isWaiting = hasSelection && conv.status === "Waiting";
 
-    const grp = hasSelection ? groupName(conv.id) : "group: none";
+    const grp = hasSelection ? groupName(conv.id) : "nhóm: chưa chọn";
     el.custGroupTag.textContent = grp;
     el.agentGroupTag.textContent = grp;
 
@@ -1885,7 +1890,7 @@
     el.refreshTelemetryBtn.disabled = !hasSelection;
 
     if (hasSelection) {
-      const category = conv.category || "General";
+      const category = conv.category === "General" ? "Chung" : (conv.category || "Chung");
       const priority = conv.priority || "Normal";
       const subjectLabel = conv.subject ? ` — ${conv.subject}` : "";
 
@@ -1893,11 +1898,11 @@
       el.custSessionText.textContent = `${conv.customerName} (${conv.customerId})${subjectLabel}`;
       el.custTicketBadges.classList.remove("hidden");
       el.custCatChip.textContent = category;
-      el.custPriChip.textContent = priority;
+      el.custPriChip.textContent = priorityLabelVi(priority);
       el.custPriChip.className = `priority-pill ${priority}`;
       el.copyConvIdText.textContent = shortId(conv.id);
       el.copyConvIdBtn.classList.remove("hidden");
-      el.custStatusPill.textContent = conv.status;
+      el.custStatusPill.textContent = statusLabelVi(conv.status);
       el.custStatusPill.className = `status-pill ${conv.status}`;
 
       // Agent Metadata Bar
@@ -1905,11 +1910,11 @@
       el.agentMetaSubject.textContent = conv.subject || "Không có tiêu đề";
       el.agentMetaCat.textContent = category;
       el.agentMetaCat.classList.remove("hidden");
-      el.agentMetaPri.textContent = priority;
+      el.agentMetaPri.textContent = priorityLabelVi(priority);
       el.agentMetaPri.className = `priority-pill ${priority}`;
       el.agentCopyConvIdText.textContent = shortId(conv.id);
       el.agentCopyConvIdBtn.classList.remove("hidden");
-      el.agentStatusPill.textContent = conv.status;
+      el.agentStatusPill.textContent = statusLabelVi(conv.status);
       el.agentStatusPill.className = `status-pill ${conv.status}`;
 
       if (conv.rating) {
@@ -1998,9 +2003,9 @@
 
   function deliveryBadgeHtml(status) {
     if (status === "Persisted") {
-      return `<span class="msg-delivery persisted" title="Persisted to PostgreSQL by HistoryWorker"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Persisted</span></span>`;
+      return `<span class="msg-delivery persisted" title="Đã được HistoryWorker lưu vào PostgreSQL"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span>Đã lưu</span></span>`;
     }
-    return `<span class="msg-delivery realtime" title="Delivered realtime via SignalR, awaiting HistoryWorker persistence"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg><span>Realtime</span></span>`;
+    return `<span class="msg-delivery realtime" title="Đã gửi thời gian thực qua SignalR, đang chờ HistoryWorker lưu DB"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/></svg><span>Trực tuyến</span></span>`;
   }
 
   function markMessagePersisted(container, msgId) {
@@ -2034,7 +2039,7 @@
     div.innerHTML = `
       <div class="msg-meta">
         <span class="msg-sender">${escapeHtml(msg.senderName)}</span>
-        <span>(${escapeHtml(msg.senderRole)})</span>
+        <span>(${escapeHtml(roleLabelVi(msg.senderRole))})</span>
         <span>${escapeHtml(time)}</span>
         ${deliveryBadgeHtml(effectiveStatus)}
       </div>
@@ -2067,6 +2072,27 @@
 
   function groupName(id) {
     return `conversation:${String(id).replace(/-/g, "")}`;
+  }
+
+  function roleLabelVi(role) {
+    const r = String(role || "").toLowerCase();
+    if (r === "admin") return "QUẢN TRỊ";
+    if (r === "agent") return "TƯ VẤN";
+    if (r === "system") return "HỆ THỐNG";
+    return "KHÁCH HÀNG";
+  }
+
+  function statusLabelVi(status) {
+    if (status === "Waiting") return "Chờ tiếp nhận";
+    if (status === "Active") return "Đang hỗ trợ";
+    if (status === "Closed") return "Đã đóng";
+    return status || "";
+  }
+
+  function priorityLabelVi(priority) {
+    if (priority === "Urgent") return "Khẩn cấp";
+    if (priority === "High") return "Cao";
+    return "Bình thường";
   }
 
   function shortId(id) {
